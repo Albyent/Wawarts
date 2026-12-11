@@ -15,13 +15,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -89,21 +93,42 @@ fun ActivityScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 156.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Column {
-                Text(
-                    text = "Activity",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colors.textPrimary
-                )
-                Text(
-                    text = "${filtered.size} transaction${if (filtered.size == 1) "" else "s"}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Activity",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "${filtered.size} transaction${if (filtered.size == 1) "" else "s"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+                }
+                Button(
+                    onClick = onAddTransaction,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.accentOn
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                }
             }
         }
 
@@ -258,12 +283,13 @@ private fun FilterChipPill(
     onClick: () -> Unit
 ) {
     val colors = DatsThemeTokens.colors
+    val shape = RoundedCornerShape(999.dp)
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = shape,
         color = if (selected) colors.accentSoft else colors.surfaceCard,
-        border = BorderStroke(1.dp, if (selected) colors.accent else colors.border),
+        border = if (colors.isDark) BorderStroke(1.dp, if (selected) colors.accent.copy(alpha = 0.5f) else colors.border) else null,
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(shape)
             .clickable(onClick = onClick)
     ) {
         Text(
@@ -273,7 +299,7 @@ private fun FilterChipPill(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             ),
             color = if (selected) colors.accent else colors.textSecondary,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
         )
     }
 }

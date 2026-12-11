@@ -440,12 +440,12 @@ fun OnboardingScreen(
 @Composable
 fun datsTextFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = DatsThemeTokens.colors.accent,
-    unfocusedBorderColor = DatsThemeTokens.colors.borderStrong,
+    unfocusedBorderColor = if (DatsThemeTokens.colors.isDark) DatsThemeTokens.colors.borderStrong else DatsThemeTokens.colors.border,
     focusedLabelColor = DatsThemeTokens.colors.accent,
     unfocusedLabelColor = DatsThemeTokens.colors.textSecondary,
     cursorColor = DatsThemeTokens.colors.accent,
     focusedTextColor = DatsThemeTokens.colors.textPrimary,
     unfocusedTextColor = DatsThemeTokens.colors.textPrimary,
-    focusedContainerColor = DatsThemeTokens.colors.surfaceElevated.copy(alpha = 0.55f),
-    unfocusedContainerColor = DatsThemeTokens.colors.surfaceElevated.copy(alpha = 0.35f)
+    focusedContainerColor = if (DatsThemeTokens.colors.isDark) DatsThemeTokens.colors.surfaceElevated.copy(alpha = 0.65f) else DatsThemeTokens.colors.surfaceCard,
+    unfocusedContainerColor = if (DatsThemeTokens.colors.isDark) DatsThemeTokens.colors.surfaceElevated.copy(alpha = 0.45f) else DatsThemeTokens.colors.surfaceCard
 )

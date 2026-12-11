@@ -72,8 +72,8 @@ fun StatsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 128.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             Column {
@@ -100,12 +100,13 @@ fun StatsScreen(
             ) {
                 StatsRange.entries.forEach { range ->
                     val selected = range == state.statsRange
+                    val pillShape = RoundedCornerShape(999.dp)
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = pillShape,
                         color = if (selected) colors.accentSoft else colors.surfaceCard,
-                        border = BorderStroke(1.dp, if (selected) colors.accent else colors.border),
+                        border = if (colors.isDark) BorderStroke(1.dp, if (selected) colors.accent.copy(alpha = 0.5f) else colors.border) else null,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(pillShape)
                             .clickable { onSelectRange(range) }
                     ) {
                         Text(
@@ -114,7 +115,7 @@ fun StatsScreen(
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                             ),
                             color = if (selected) colors.accent else colors.textSecondary,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp)
                         )
                     }
                 }
@@ -436,7 +437,7 @@ private fun StatKpiTile(
     modifier: Modifier = Modifier
 ) {
     val colors = DatsThemeTokens.colors
-    DatsCard(modifier = modifier, padding = PaddingValues(14.dp)) {
+    DatsCard(modifier = modifier, padding = PaddingValues(16.dp)) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,

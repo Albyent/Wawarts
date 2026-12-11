@@ -29,6 +29,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +70,7 @@ fun WalletsScreen(
 
     val active = state.accounts.filter { !it.isArchived }
     val archived = state.accounts.filter { it.isArchived }
+    var showSavingsPockets by remember { mutableStateOf(true) }
 
     val savingsAccounts = active.filter { it.type == AccountType.SAVINGS }
     val ewalletAccounts = active.filter { it.type == AccountType.EWALLET }
@@ -77,8 +82,8 @@ fun WalletsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 128.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             Row(
@@ -100,12 +105,12 @@ fun WalletsScreen(
                 }
                 Button(
                     onClick = { onAddAccount(null) },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(999.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
                         contentColor = colors.accentOn
                     ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -216,23 +221,53 @@ fun WalletsScreen(
             }
         }
 
-        // Savings Pockets Section (highlighted for GoTyme Savings #1, #2, etc.)
+        // Savings Pockets Section (collapsible so users can tuck Savings out of view)
         if (savingsAccounts.isNotEmpty()) {
             item {
-                SectionHeader(
-                    title = "Savings Pockets",
-                    actionLabel = "+ Pocket",
-                    onActionClick = { onAddAccount(AccountType.SAVINGS) }
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Savings Pockets (${savingsAccounts.size})",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.textSecondary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (showSavingsPockets) "Hide" else "Show",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.textTertiary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showSavingsPockets = !showSavingsPockets }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                        Text(
+                            text = "+ Pocket",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.accent,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onAddAccount(AccountType.SAVINGS) }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    }
+                }
             }
-            items(savingsAccounts, key = { it.id }) { acc ->
-                SavingsPocketCard(
-                    account = acc,
-                    symbol = sym,
-                    hide = hide,
-                    onClick = { onEditAccount(acc) },
-                    onDeposit = { onTransfer(null, acc.id) }
-                )
+            if (showSavingsPockets) {
+                items(savingsAccounts, key = { it.id }) { acc ->
+                    SavingsPocketCard(
+                        account = acc,
+                        symbol = sym,
+                        hide = hide,
+                        onClick = { onEditAccount(acc) },
+                        onDeposit = { onTransfer(null, acc.id) }
+                    )
+                }
             }
         }
 

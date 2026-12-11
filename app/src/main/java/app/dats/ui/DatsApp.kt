@@ -24,12 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Handshake
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
@@ -48,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -365,19 +363,18 @@ fun DatsApp(viewModel: DatsViewModel) {
                     }
                 }
 
-                // Soft bottom fade gradient behind the floating pill dock
+                // Soft bottom fade gradient behind the floating pill dock so text fades cleanly beneath it
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(112.dp)
+                        .height(104.dp)
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    colors.canvas.copy(alpha = 0.85f),
-                                    colors.canvas
-                                )
+                                0.0f to Color.Transparent,
+                                0.55f to colors.canvas.copy(alpha = 0.88f),
+                                0.82f to colors.canvas,
+                                1.0f to colors.canvas
                             )
                         )
                 )
@@ -388,7 +385,7 @@ fun DatsApp(viewModel: DatsViewModel) {
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(bottom = 90.dp, start = 20.dp, end = 20.dp)
+                        .padding(bottom = 90.dp, start = 14.dp, end = 14.dp)
                 ) { data ->
                     Snackbar(
                         snackbarData = data,
@@ -399,33 +396,6 @@ fun DatsApp(viewModel: DatsViewModel) {
                     )
                 }
 
-                // Floating Quick-Add FAB cleanly perched above the floating pill dock
-                if (currentTab == DatsTab.HOME || currentTab == DatsTab.ACTIVITY) {
-                    FloatingActionButton(
-                        onClick = {
-                            txEditing = null
-                            txInitialType = TransactionType.EXPENSE
-                            txPresetFrom = null
-                            txPresetTo = null
-                            txSheetOpen = true
-                        },
-                        shape = RoundedCornerShape(18.dp),
-                        containerColor = colors.accent,
-                        contentColor = colors.accentOn,
-                        elevation = FloatingActionButtonDefaults.elevation(
-                            defaultElevation = 4.dp,
-                            pressedElevation = 6.dp
-                        ),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .navigationBarsPadding()
-                            .padding(end = 20.dp, bottom = 90.dp)
-                            .size(54.dp)
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Add transaction", modifier = Modifier.size(24.dp))
-                    }
-                }
-
                 // Floating Capsule Navigation Bar
                 FloatingCapsuleNavBar(
                     current = currentTab,
@@ -433,7 +403,7 @@ fun DatsApp(viewModel: DatsViewModel) {
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                 )
             }
         }
@@ -574,19 +544,24 @@ private fun FloatingCapsuleNavBar(
     val colors = DatsThemeTokens.colors
     val haptics = LocalHapticFeedback.current
     val shape = RoundedCornerShape(26.dp)
-    val borderBrush = Brush.verticalGradient(
-        colors = listOf(
-            if (colors.isDark) colors.borderTopGlow else colors.borderStrong,
-            colors.border
+    val shadowMod = if (!colors.isDark) {
+        Modifier.shadow(14.dp, shape, ambientColor = Color(0x1A0F172A), spotColor = Color(0x220F172A))
+    } else Modifier
+    val borderStroke = if (colors.isDark) {
+        BorderStroke(
+            1.dp,
+            Brush.verticalGradient(listOf(colors.borderTopGlow, colors.border))
         )
-    )
+    } else null
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(shadowMod),
         shape = shape,
         color = colors.surfaceGlass,
-        border = BorderStroke(1.dp, borderBrush),
-        shadowElevation = if (colors.isDark) 10.dp else 8.dp
+        border = borderStroke,
+        shadowElevation = 0.dp
     ) {
         Row(
             modifier = Modifier

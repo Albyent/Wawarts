@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -156,21 +157,38 @@ fun DatsCard(
         label = "cardPressScale"
     )
 
-    val borderBrush = if (luminousHero) {
-        Brush.verticalGradient(
-            colors = listOf(
-                if (colors.isDark) accentGlowColor.copy(alpha = 0.34f) else accentGlowColor.copy(alpha = 0.25f),
-                colors.borderTopGlow.copy(alpha = if (colors.isDark) 0.55f else 0.7f),
-                colors.border
+    // Light mode uses crisp borderless cards with ultra-soft diffused elevation;
+    // Dark mode uses elevated tonal surfaces with whisper-subtle hairline borders.
+    val borderStroke: BorderStroke? = if (colors.isDark) {
+        val borderBrush = if (luminousHero) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    accentGlowColor.copy(alpha = 0.30f),
+                    colors.borderTopGlow.copy(alpha = 0.55f),
+                    colors.border
+                )
             )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(colors.borderTopGlow.copy(alpha = 0.5f), borderColor)
+            )
+        }
+        BorderStroke(1.dp, borderBrush)
+    } else if (borderColor != colors.border) {
+        BorderStroke(1.dp, borderColor)
+    } else {
+        null
+    }
+
+    val lightShadowMod = if (!colors.isDark) {
+        Modifier.shadow(
+            elevation = if (luminousHero) 12.dp else 6.dp,
+            shape = shape,
+            ambientColor = Color(0x160F172A),
+            spotColor = Color(0x1A0F172A)
         )
     } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                if (colors.isDark) colors.borderTopGlow.copy(alpha = 0.5f) else borderColor,
-                borderColor
-            )
-        )
+        Modifier
     }
 
     Surface(
@@ -180,6 +198,7 @@ fun DatsCard(
                 scaleX = scale
                 scaleY = scale
             }
+            .then(lightShadowMod)
             .clip(shape)
             .then(
                 if (onClick != null) {
@@ -194,33 +213,31 @@ fun DatsCard(
             ),
         shape = shape,
         color = containerColor,
-        border = BorderStroke(1.dp, borderBrush),
+        border = borderStroke,
         tonalElevation = 0.dp,
-        shadowElevation = if (colors.isDark) 0.dp else if (luminousHero) 4.dp else 1.dp
+        shadowElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .then(
                     if (luminousHero) {
                         Modifier.drawBehind {
-                            // Subtle ambient radial aura in top-right corner
-                            val auraAlpha = if (colors.isDark) 0.14f else 0.08f
+                            val auraAlpha = if (colors.isDark) 0.13f else 0.06f
                             drawRect(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
                                         accentGlowColor.copy(alpha = auraAlpha),
                                         Color.Transparent
                                     ),
-                                    center = Offset(size.width * 0.88f, size.height * 0.08f),
-                                    radius = size.width * 0.82f
+                                    center = Offset(size.width * 0.90f, size.height * 0.06f),
+                                    radius = size.width * 0.78f
                                 )
                             )
-                            // Gentle bottom-left counterweight sheen in dark mode
                             if (colors.isDark) {
                                 drawRect(
                                     brush = Brush.radialGradient(
                                         colors = listOf(
-                                            colors.info.copy(alpha = 0.06f),
+                                            colors.info.copy(alpha = 0.05f),
                                             Color.Transparent
                                         ),
                                         center = Offset(size.width * 0.1f, size.height * 0.95f),
@@ -347,24 +364,33 @@ fun SegmentedPillBar(
 ) {
     val colors = DatsThemeTokens.colors
     val haptics = LocalHapticFeedback.current
+    val outerShape = RoundedCornerShape(16.dp)
+    val pillShape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(15.dp))
+            .clip(outerShape)
             .background(colors.surfaceElevated)
-            .border(1.dp, colors.border, RoundedCornerShape(15.dp))
-            .padding(3.5.dp),
+            .then(
+                if (colors.isDark) Modifier.border(1.dp, colors.border, outerShape)
+                else Modifier
+            )
+            .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         options.forEachIndexed { idx, label ->
             val selected = idx == selectedIndex
+            val activeShadow = if (selected && !colors.isDark) {
+                Modifier.shadow(4.dp, pillShape, ambientColor = Color(0x140F172A), spotColor = Color(0x180F172A))
+            } else Modifier
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(11.5.dp))
+                    .then(activeShadow)
+                    .clip(pillShape)
                     .background(if (selected) colors.surfaceCard else Color.Transparent)
                     .then(
-                        if (selected) Modifier.border(1.dp, colors.borderStrong, RoundedCornerShape(11.5.dp))
+                        if (selected && colors.isDark) Modifier.border(1.dp, colors.borderStrong, pillShape)
                         else Modifier
                     )
                     .clickable {
@@ -431,12 +457,13 @@ fun IconBadge(
     size: Dp = 40.dp,
     iconSize: Dp = 20.dp
 ) {
+    val colors = DatsThemeTokens.colors
+    val shape = RoundedCornerShape(size * 0.32f)
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
-            .background(tint.copy(alpha = 0.14f))
-            .border(1.dp, tint.copy(alpha = 0.18f), CircleShape),
+            .clip(shape)
+            .background(tint.copy(alpha = if (colors.isDark) 0.15f else 0.12f)),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -454,11 +481,11 @@ fun StatusPill(
     tint: Color,
     modifier: Modifier = Modifier
 ) {
+    val colors = DatsThemeTokens.colors
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(tint.copy(alpha = 0.13f))
-            .border(1.dp, tint.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
+            .background(tint.copy(alpha = if (colors.isDark) 0.15f else 0.11f))
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Text(
