@@ -1,3 +1,3 @@
 # Keep Room entities and DAOs intact under R8
--keep class app.dats.data.db.** { *; }
--keep class app.dats.domain.** { *; }
+-keep class app.wawarts.data.db.** { *; }
+-keep class app.wawarts.domain.** { *; }
