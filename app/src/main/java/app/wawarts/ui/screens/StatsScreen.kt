@@ -59,6 +59,7 @@ import app.wawarts.ui.components.TabularMoneyText
 import app.wawarts.ui.components.WawartsCard
 import app.wawarts.ui.components.WawartsIcons
 import app.wawarts.ui.theme.WawartsThemeTokens
+import kotlin.math.roundToInt
 
 @Composable
 fun StatsScreen(
@@ -105,8 +106,9 @@ fun StatsScreen(
             }
         }
 
-        // Period Selector Strip (Payday Cycle group | Calendar group)
+        // Period Selector Strip (Payday Cycle group shown only when Payday Cycles are enabled)
         item {
+            val showCycles = state.settings.paydayChecklistEnabled
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -114,24 +116,26 @@ fun StatsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                cycleRanges.forEach { range ->
-                    RangeFilterPill(
-                        label = range.label,
-                        selected = range == state.statsRange,
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectRange(range)
-                        }
+                if (showCycles) {
+                    cycleRanges.forEach { range ->
+                        RangeFilterPill(
+                            label = range.label,
+                            selected = range == state.statsRange,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectRange(range)
+                            }
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 2.dp)
+                            .width(1.dp)
+                            .height(18.dp)
+                            .background(colors.borderStrong)
                     )
                 }
-
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 2.dp)
-                        .width(1.dp)
-                        .height(18.dp)
-                        .background(colors.borderStrong)
-                )
 
                 calendarRanges.forEach { range ->
                     RangeFilterPill(
@@ -159,7 +163,7 @@ fun StatsScreen(
                         symbol = sym,
                         hide = hide,
                         valueColor = colors.textPrimary,
-                        dotColor = colors.accent,
+                        dotColor = colors.negative,
                         modifier = Modifier.weight(1f)
                     )
                     StatKpiTile(
@@ -393,7 +397,7 @@ fun StatsScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = "${cat.transactionCount} txn${if (cat.transactionCount == 1) "" else "s"} · ${(cat.shareFraction * 100).toInt()}%",
+                                        text = "${cat.transactionCount} txn${if (cat.transactionCount == 1) "" else "s"} · ${(cat.shareFraction * 100f).roundToInt()}%",
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                         color = colors.textTertiary
                                     )
@@ -549,7 +553,7 @@ fun StatsScreen(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = "${(acc.shareFraction * 100).toInt()}%",
+                                        text = "${(acc.shareFraction * 100f).roundToInt()}%",
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                         color = colors.textTertiary
                                     )

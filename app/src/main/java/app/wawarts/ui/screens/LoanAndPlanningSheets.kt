@@ -2,6 +2,7 @@ package app.wawarts.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,12 +24,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +43,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -77,6 +83,7 @@ import app.wawarts.domain.PaydayChecklistItem
 import app.wawarts.ui.WawartsUiState
 import app.wawarts.ui.components.SegmentedPillBar
 import app.wawarts.ui.components.StatusPill
+import app.wawarts.ui.components.SyncModalSheetStatusBar
 import app.wawarts.ui.components.TabularMoneyText
 import app.wawarts.ui.components.WawartsCard
 import app.wawarts.ui.theme.WawartsThemeTokens
@@ -247,6 +254,7 @@ fun LoanEditorSheet(
         contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
+        SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -537,6 +545,31 @@ fun LoanEditorSheet(
 
             Spacer(Modifier.height(12.dp))
 
+            var showLoanDatePicker by remember { mutableStateOf(false) }
+            if (showLoanDatePicker) {
+                val initEpochMs = (DateFormatters.parseIsoDate(dueDateText) ?: LocalDate.now().toEpochDay()) * 86_400_000L
+                val pickerState = rememberDatePickerState(initialSelectedDateMillis = initEpochMs)
+                DatePickerDialog(
+                    onDismissRequest = { showLoanDatePicker = false },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                pickerState.selectedDateMillis?.let { ms ->
+                                    val epochDay = Instant.ofEpochMilli(ms).atZone(ZoneId.of("UTC")).toLocalDate().toEpochDay()
+                                    dueDateText = DateFormatters.formatIsoDate(epochDay)
+                                }
+                                showLoanDatePicker = false
+                            }
+                        ) { Text("Select") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showLoanDatePicker = false }) { Text("Cancel") }
+                    }
+                ) {
+                    DatePicker(state = pickerState)
+                }
+            }
+
             OutlinedTextField(
                 value = dueDateText,
                 onValueChange = { dueDateText = it },
@@ -547,6 +580,15 @@ fun LoanEditorSheet(
                     )
                 },
                 placeholder = { Text("e.g. 2026-12-15") },
+                trailingIcon = {
+                    IconButton(onClick = { showLoanDatePicker = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarMonth,
+                            contentDescription = "Pick date",
+                            tint = colors.accent
+                        )
+                    }
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 colors = wawartsTextFieldColors(),
@@ -771,7 +813,9 @@ fun StartPaydayFlowSheet(
         accountId: Long,
         expectedNextPaydayEpochDay: Long?,
         allocations: List<PaydayAllocationDraft>,
-        note: String
+        note: String,
+        recordIncomeTransaction: Boolean,
+        startEpochMs: Long
     ) -> Unit
 ) {
     val colors = WawartsThemeTokens.colors
@@ -805,6 +849,8 @@ fun StartPaydayFlowSheet(
     var nextPaydayText by remember {
         mutableStateOf(DateFormatters.formatIsoDate(defaultNextPayday.toEpochDay()))
     }
+    var alreadyReceived by remember { mutableStateOf(false) }
+    var cycleStartDate by remember { mutableStateOf(today) }
     var note by remember { mutableStateOf("") }
 
     val initialDrafts = remember(state.stipendPlan, state.accounts) {
@@ -835,6 +881,7 @@ fun StartPaydayFlowSheet(
         contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
+        SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -903,7 +950,12 @@ fun StartPaydayFlowSheet(
                     OutlinedTextField(
                         value = amountText,
                         onValueChange = { amountText = it },
-                        label = { Text("Exact Amount Received ($sym)") },
+                        label = {
+                            Text(
+                                if (alreadyReceived) "Cycle Income / Stipend Amount ($sym)"
+                                else "Exact Amount Received ($sym)"
+                            )
+                        },
                         placeholder = { Text("0.00") },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
@@ -913,23 +965,111 @@ fun StartPaydayFlowSheet(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Column {
-                        Text("Deposit Into Wallet", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            activeAccounts.forEach { acc ->
-                                SelectablePill(
-                                    label = acc.name,
-                                    selected = acc.id == selectedAccountId,
-                                    tint = Color(acc.colorHex),
-                                    onClick = { selectedAccountId = acc.id }
-                                )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surfaceElevated.copy(alpha = 0.7f))
+                            .clickable { alreadyReceived = !alreadyReceived }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Already in my wallets (track only)",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = "Turn on if your payday already arrived so we don't add it again to your wallet balance.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textTertiary
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = alreadyReceived,
+                            onCheckedChange = { alreadyReceived = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = colors.accentOn,
+                                checkedTrackColor = colors.accent,
+                                uncheckedThumbColor = colors.textSecondary,
+                                uncheckedTrackColor = colors.surfaceCard,
+                                uncheckedBorderColor = colors.borderStrong
+                            )
+                        )
+                    }
+
+                    if (!alreadyReceived) {
+                        Column {
+                            Text("Deposit Into Wallet", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                activeAccounts.forEach { acc ->
+                                    SelectablePill(
+                                        label = acc.name,
+                                        selected = acc.id == selectedAccountId,
+                                        tint = Color(acc.colorHex),
+                                        onClick = { selectedAccountId = acc.id }
+                                    )
+                                }
                             }
+                        }
+                    } else {
+                        Column {
+                            Text("When did this payday arrive?", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val firstOfMonth = today.withDayOfMonth(1)
+                                val fifteenth = today.withDayOfMonth(15.coerceAtMost(today.lengthOfMonth()))
+                                val startOptions = buildList {
+                                    add("Today" to today)
+                                    add("1st of month" to firstOfMonth)
+                                    if (!fifteenth.isAfter(today)) add("15th of month" to fifteenth)
+                                    add("7d ago" to today.minusDays(7))
+                                }.distinctBy { it.second }
+                                startOptions.forEach { (lbl, dt) ->
+                                    SelectablePill(
+                                        label = lbl,
+                                        selected = cycleStartDate == dt,
+                                        tint = colors.accent,
+                                        onClick = { cycleStartDate = dt }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    var showPaydayDatePicker by remember { mutableStateOf(false) }
+                    if (showPaydayDatePicker) {
+                        val initEpochMs = (DateFormatters.parseIsoDate(nextPaydayText) ?: defaultNextPayday.toEpochDay()) * 86_400_000L
+                        val pickerState = rememberDatePickerState(initialSelectedDateMillis = initEpochMs)
+                        DatePickerDialog(
+                            onDismissRequest = { showPaydayDatePicker = false },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        pickerState.selectedDateMillis?.let { ms ->
+                                            val epochDay = Instant.ofEpochMilli(ms).atZone(ZoneId.of("UTC")).toLocalDate().toEpochDay()
+                                            nextPaydayText = DateFormatters.formatIsoDate(epochDay)
+                                        }
+                                        showPaydayDatePicker = false
+                                    }
+                                ) { Text("Select") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showPaydayDatePicker = false }) { Text("Cancel") }
+                            }
+                        ) {
+                            DatePicker(state = pickerState)
                         }
                     }
 
@@ -939,6 +1079,15 @@ fun StartPaydayFlowSheet(
                             onValueChange = { nextPaydayText = it },
                             label = { Text("Expected Next Payday (YYYY-MM-DD)") },
                             placeholder = { Text("e.g. 2027-01-15") },
+                            trailingIcon = {
+                                IconButton(onClick = { showPaydayDatePicker = true }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CalendarMonth,
+                                        contentDescription = "Pick next payday date",
+                                        tint = colors.accent
+                                    )
+                                }
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             colors = wawartsTextFieldColors(),
@@ -987,7 +1136,7 @@ fun StartPaydayFlowSheet(
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         step = 2
                     },
-                    enabled = incomeMinor > 0L && selectedAccountId != 0L,
+                    enabled = incomeMinor > 0L && (alreadyReceived || selectedAccountId != 0L),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
@@ -1195,17 +1344,25 @@ fun StartPaydayFlowSheet(
                                 d.copy(plannedAmountMinor = parsed.coerceAtLeast(0L))
                             }
                             val nextEpoch = DateFormatters.parseIsoDate(nextPaydayText)
+                            val startMs = if (alreadyReceived) {
+                                // Anchor track-only cycles to start-of-day so same-day expenses remain counted
+                                cycleStartDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                            } else {
+                                System.currentTimeMillis()
+                            }
                             onConfirm(
                                 cycleLabel.trim().ifBlank { defaultLabel },
                                 incomeMinor,
                                 selectedAccountId,
                                 nextEpoch,
                                 finalDrafts,
-                                note.trim()
+                                note.trim(),
+                                !alreadyReceived,
+                                startMs
                             )
                             onDismiss()
                         },
-                        enabled = incomeMinor > 0L && selectedAccountId != 0L,
+                        enabled = incomeMinor > 0L && (alreadyReceived || selectedAccountId != 0L),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accent,
@@ -1269,6 +1426,7 @@ fun ChecklistCheckOffSheet(
         contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
+        SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1456,6 +1614,7 @@ fun LoanRepaymentSheet(
         contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
+        SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1642,6 +1801,7 @@ fun LoanDetailSheet(
         contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
+        SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1843,6 +2003,7 @@ fun BudgetEditorSheet(
         contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
+        SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1903,6 +2064,7 @@ fun BudgetEditorSheet(
 fun PaydayPlanConfigSheet(
     settings: AppSettings,
     onDismiss: () -> Unit,
+    onTogglePaydayChecklist: (Boolean) -> Unit,
     onSave: (incomeMinor: Long, payday: Int, plannedSavingsMinor: Long) -> Unit
 ) {
     val colors = WawartsThemeTokens.colors
@@ -1911,6 +2073,9 @@ fun PaydayPlanConfigSheet(
     var incomeText by remember { mutableStateOf(MoneyFormatter.minorToInputString(settings.stipendAmountMinor)) }
     var dayText by remember { mutableStateOf(settings.stipendDayOfMonth.toString()) }
     var savingsText by remember { mutableStateOf(MoneyFormatter.minorToInputString(settings.stipendPlannedSavingsMinor)) }
+    var paydayModeEnabled by remember(settings.paydayChecklistEnabled) {
+        mutableStateOf(settings.paydayChecklistEnabled)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1919,6 +2084,7 @@ fun PaydayPlanConfigSheet(
         contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
+        SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1971,7 +2137,48 @@ fun PaydayPlanConfigSheet(
                     modifier = Modifier.weight(1f)
                 )
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceElevated.copy(alpha = 0.7f))
+                    .clickable {
+                        paydayModeEnabled = !paydayModeEnabled
+                        onTogglePaydayChecklist(paydayModeEnabled)
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Payday Cycles & Checklist",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "Reserve unpaid payday obligations from Free-to-Spend & check them off as you pay.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textTertiary
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = paydayModeEnabled,
+                    onCheckedChange = {
+                        paydayModeEnabled = it
+                        onTogglePaydayChecklist(it)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.accentOn,
+                        checkedTrackColor = colors.accent,
+                        uncheckedThumbColor = colors.textSecondary,
+                        uncheckedTrackColor = colors.surfaceCard,
+                        uncheckedBorderColor = colors.borderStrong
+                    )
+                )
+            }
+            Spacer(Modifier.height(16.dp))
             Button(
                 onClick = {
                     onSave(
@@ -2018,6 +2225,7 @@ fun RecordIncomeSheet(
         contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
+        SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

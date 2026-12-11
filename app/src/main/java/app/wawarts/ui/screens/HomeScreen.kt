@@ -72,6 +72,7 @@ import app.wawarts.ui.components.WawartsBrandMark
 import app.wawarts.ui.components.WawartsCard
 import app.wawarts.ui.components.WawartsIcons
 import app.wawarts.ui.theme.WawartsThemeTokens
+import kotlin.math.roundToInt
 import java.time.Instant
 import java.time.ZoneId
 
@@ -104,7 +105,8 @@ fun HomeScreen(
     }
     val savingsCount = activeAccounts.count { it.type == AccountType.SAVINGS }
 
-    val cycleSubtext = if (state.activePaydayCycle != null && state.settings.cycleViewMode == CycleViewMode.PAYDAY_CYCLE) {
+    val paydayMode = state.settings.paydayChecklistEnabled
+    val cycleSubtext = if (paydayMode && state.activePaydayCycle != null && state.settings.cycleViewMode == CycleViewMode.PAYDAY_CYCLE) {
         "${ov.activeCycleLabel} · Day ${ov.activeCycleDaysElapsed}"
     } else {
         ov.activeCycleLabel
@@ -142,12 +144,14 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    if (state.activePaydayCycle != null) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onToggleCycleViewMode()
-                                    }
-                                }
+                                .then(
+                                    if (paydayMode && state.activePaydayCycle != null) {
+                                        Modifier.clickable {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onToggleCycleViewMode()
+                                        }
+                                    } else Modifier
+                                )
                                 .padding(end = 6.dp, top = 1.dp, bottom = 1.dp)
                         ) {
                             Text(
@@ -178,9 +182,15 @@ fun HomeScreen(
             }
         }
 
-        // Hero Free-to-Spend Card
+        // Hero Balance Card (Free-to-Spend when Payday Checklist is ON, Spendable / Left to Spend when OFF)
         item {
-            val heroOverdrawn = ov.freeToSpendMinor < 0L
+            val heroAmountMinor = if (paydayMode) ov.freeToSpendMinor else ov.leftToSpendMinor
+            val heroOverdrawn = heroAmountMinor < 0L
+            val heroTitle = when {
+                paydayMode -> "FREE TO SPEND"
+                ov.monthlyBudgetMinor > 0L -> "LEFT TO SPEND"
+                else -> "SPENDABLE CASH"
+            }
             WawartsCard(
                 modifier = Modifier.padding(horizontal = 14.dp),
                 onClick = onEditBudget,
@@ -195,7 +205,7 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "FREE TO SPEND",
+                        text = heroTitle,
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 1.1.sp,
                             fontWeight = FontWeight.SemiBold
@@ -215,7 +225,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(10.dp))
 
                 HeroAmountText(
-                    amountMinor = ov.freeToSpendMinor,
+                    amountMinor = heroAmountMinor,
                     symbol = sym,
                     hide = hide,
                     color = if (heroOverdrawn) colors.negative else colors.textPrimary,
@@ -225,9 +235,9 @@ fun HomeScreen(
                 Spacer(Modifier.height(6.dp))
 
                 val paceSummary = when {
-                    heroOverdrawn -> "Reserved loans exceed spendable wallets · ${ov.activeCycleDaysRemaining}d left"
-                    ov.freeToSpendMinor > 0L -> "${MoneyFormatter.format(ov.dailySafeSpendMinor, sym, hide, false)}/day safe · ${ov.activeCycleDaysRemaining}d left"
-                    else -> "${ov.activeCycleDaysRemaining}d left · Log payday or wallet balance"
+                    heroOverdrawn && paydayMode -> "Reserved obligations exceed spendable wallets · ${ov.activeCycleDaysRemaining}d left"
+                    heroAmountMinor > 0L -> "${MoneyFormatter.format(ov.dailySafeSpendMinor, sym, hide, false)}/day safe · ${ov.activeCycleDaysRemaining}d left"
+                    else -> "${ov.activeCycleDaysRemaining}d left · Log income or wallet balance"
                 }
                 Text(
                     text = paceSummary,
@@ -348,16 +358,20 @@ fun HomeScreen(
                             .clickable(onClick = onOpenLoans)
                     ) {
                         Text(
-                            text = "Reserved",
+                            text = if (paydayMode) "Reserved" else "After loans",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.textTertiary
                         )
                         Spacer(Modifier.height(3.dp))
                         TabularMoneyText(
-                            amountMinor = ov.reservedForObligationsMinor,
+                            amountMinor = if (paydayMode) ov.reservedForObligationsMinor else ov.spendableAfterLoansMinor,
                             symbol = sym,
                             hide = hide,
-                            color = if (ov.reservedForObligationsMinor > 0L) colors.warning else colors.positive,
+                            color = if (paydayMode) {
+                                if (ov.reservedForObligationsMinor > 0L) colors.warning else colors.positive
+                            } else {
+                                if (ov.spendableAfterLoansMinor < 0L) colors.negative else colors.positive
+                            },
                             fontSize = 14.sp,
                             showDecimalsIfZero = false
                         )
@@ -366,8 +380,8 @@ fun HomeScreen(
             }
         }
 
-        // Active Payday Checklist Progress Banner OR Upcoming Payday Set-Aside
-        if (ov.uncheckedPaydayItemsCount > 0 && state.activePaydayCycle != null) {
+        // Compact 1-row Payday Checklist Progress Strip (keeps Savings & I Owe visible above bottom nav)
+        if (paydayMode && ov.uncheckedPaydayItemsCount > 0 && state.activePaydayCycle != null) {
             item {
                 val cycle = state.activePaydayCycle
                 val done = cycle.completedCount
@@ -376,65 +390,57 @@ fun HomeScreen(
                 WawartsCard(
                     modifier = Modifier.padding(horizontal = 14.dp),
                     onClick = onOpenLoans,
-                    luminousHero = true,
-                    accentGlowColor = colors.warning,
-                    padding = PaddingValues(16.dp)
+                    cornerRadius = 16.dp,
+                    padding = PaddingValues(horizontal = 14.dp, vertical = 11.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        IconBadge(
-                            icon = Icons.Rounded.Checklist,
+                        Icon(
+                            imageVector = Icons.Rounded.Checklist,
+                            contentDescription = null,
                             tint = colors.warning,
-                            size = 38.dp,
-                            iconSize = 19.dp
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "PAYDAY CHECKLIST",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        letterSpacing = 0.8.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = colors.warning
-                                )
-                                StatusPill(
-                                    text = "$done / $total paid",
-                                    tint = colors.accent
-                                )
-                            }
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = "${ov.uncheckedPaydayItemsCount} left · ${MoneyFormatter.format(cycle.totalReservedUnpaidMinor, sym, hide, false)} reserved",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = "Payday Checklist · $done/$total",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${MoneyFormatter.format(cycle.totalReservedUnpaidMinor, sym, hide, false)} left",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = colors.warning
+                        )
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(7.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(5.dp)
+                            .height(4.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(colors.surfaceElevated)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(progress.coerceAtLeast(0.05f))
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(colors.accent)
-                        )
+                        if (done > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(progress.coerceAtLeast(0.05f))
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(colors.accent)
+                            )
+                        }
                     }
                 }
             }
@@ -445,7 +451,7 @@ fun HomeScreen(
                 val count = plan.allGroups.count { it.plannedPayoffMinor > 0 } + plan.includedRecurringBills.size
                 WawartsCard(
                     modifier = Modifier.padding(horizontal = 14.dp),
-                    onClick = onStartPaydayFlow,
+                    onClick = if (paydayMode) onStartPaydayFlow else onOpenLoans,
                     luminousHero = true,
                     accentGlowColor = if (plan.shortfallMinor > 0L) colors.negative else colors.accent,
                     padding = PaddingValues(18.dp)
@@ -457,7 +463,7 @@ fun HomeScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "NEXT PAYDAY SET-ASIDE",
+                                text = if (paydayMode) "NEXT PAYDAY SET-ASIDE" else "UPCOMING LOAN SET-ASIDE",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     letterSpacing = 0.9.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -472,7 +478,7 @@ fun HomeScreen(
                             )
                         }
                         Spacer(Modifier.width(8.dp))
-                        StatusPill(text = "Log Payday", tint = colors.accent)
+                        StatusPill(text = if (paydayMode) "Log Payday" else "View plan", tint = colors.accent)
                     }
                 }
             }
@@ -494,9 +500,11 @@ fun HomeScreen(
                 )
                 AiryQuickAction(
                     icon = Icons.Rounded.ArrowDownward,
-                    label = "Payday",
+                    label = if (paydayMode) "Payday" else "Income",
                     tint = colors.positive,
-                    onClick = onStartPaydayFlow
+                    onClick = {
+                        if (paydayMode) onStartPaydayFlow() else onQuickAddTransaction(TransactionType.INCOME)
+                    }
                 )
                 AiryQuickAction(
                     icon = Icons.Rounded.SwapHoriz,
@@ -701,7 +709,7 @@ fun HomeScreen(
                                     }
                                     Spacer(Modifier.width(10.dp))
                                     Text(
-                                        text = "${(cat.shareFraction * 100).toInt()}%",
+                                        text = "${(cat.shareFraction * 100f).roundToInt()}%",
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                         color = colors.textTertiary
                                     )
@@ -888,11 +896,13 @@ private fun MiniWalletCard(
                         modifier = Modifier.size(16.dp)
                     )
                 }
-                Text(
-                    text = account.type.label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = colors.textTertiary
-                )
+                if (!account.name.equals(account.type.label, ignoreCase = true)) {
+                    Text(
+                        text = account.type.label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = colors.textTertiary
+                    )
+                }
             }
             Spacer(Modifier.height(14.dp))
             Text(
@@ -942,11 +952,12 @@ fun TransactionRow(
         Instant.ofEpochMilli(tx.timestampEpochMs).atZone(ZoneId.systemDefault()).toLocalDate()
     )
     val subtitle = when (tx.type) {
-        TransactionType.TRANSFER -> buildString {
-            append("${tx.accountName} → ${tx.toAccountName ?: ""}")
-            if (tx.feeMinor > 0L) append(" · Fee ${MoneyFormatter.format(tx.feeMinor, symbol, hide, false)}")
-            append(" · $dateStr")
-        }
+        TransactionType.TRANSFER -> buildList {
+            if (tx.note.isNotBlank()) add("${tx.accountName} → ${tx.toAccountName ?: ""}")
+            if (tx.feeMinor > 0L) add("Fee ${MoneyFormatter.format(tx.feeMinor, symbol, hide, false)}")
+            if (tx.note.isBlank() && tx.feeMinor == 0L) add("Transfer")
+            add(dateStr)
+        }.joinToString(" · ")
         TransactionType.DEBT_PAYMENT, TransactionType.DEBT_COLLECTION, TransactionType.ADJUSTMENT ->
             listOfNotNull(tx.type.label, tx.accountName, dateStr).joinToString(" · ")
         else -> listOfNotNull(tx.categoryName, tx.accountName, dateStr).joinToString(" · ")

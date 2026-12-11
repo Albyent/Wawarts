@@ -753,11 +753,14 @@ class WawartsRepository(private val db: WawartsDatabase) {
         accountId: Long,
         expectedNextPaydayEpochDay: Long?,
         allocations: List<PaydayAllocationDraft>,
-        note: String = ""
+        note: String = "",
+        recordIncomeTransaction: Boolean = true,
+        startEpochMs: Long = System.currentTimeMillis()
     ): Long {
         return db.withTransaction {
             val now = System.currentTimeMillis()
-            paydayCycleDao.closeActiveCycles(now)
+            val effectiveStartMs = startEpochMs.coerceAtMost(now)
+            paydayCycleDao.closeActiveCycles(effectiveStartMs)
 
             val cats = categoryDao.getAll()
             val incomeCatId = cats.firstOrNull {
@@ -769,14 +772,14 @@ class WawartsRepository(private val db: WawartsDatabase) {
                 PaydayCycleEntity(
                     label = cycleLabel,
                     incomeAmountMinor = amountMinor,
-                    accountId = accountId,
-                    startEpochMs = now,
+                    accountId = if (recordIncomeTransaction) accountId else null,
+                    startEpochMs = effectiveStartMs,
                     expectedNextPaydayEpochDay = expectedNextPaydayEpochDay,
                     isActive = true
                 )
             )
 
-            val txId = if (amountMinor > 0L) {
+            val txId = if (recordIncomeTransaction && amountMinor > 0L && accountId != 0L) {
                 transactionDao.insert(
                     TransactionEntity(
                         type = TransactionType.INCOME.name,
@@ -784,7 +787,7 @@ class WawartsRepository(private val db: WawartsDatabase) {
                         accountId = accountId,
                         categoryId = incomeCatId,
                         note = note.trim().ifBlank { cycleLabel },
-                        timestampEpochMs = now,
+                        timestampEpochMs = effectiveStartMs,
                         paydayCycleId = cycleId
                     )
                 )
@@ -799,7 +802,7 @@ class WawartsRepository(private val db: WawartsDatabase) {
                         label = cycleLabel,
                         incomeAmountMinor = amountMinor,
                         accountId = accountId,
-                        startEpochMs = now,
+                        startEpochMs = effectiveStartMs,
                         expectedNextPaydayEpochDay = expectedNextPaydayEpochDay,
                         transactionId = txId,
                         isActive = true
@@ -830,8 +833,9 @@ class WawartsRepository(private val db: WawartsDatabase) {
             settingsDao.upsert(
                 currentSettings.copy(
                     stipendAmountMinor = if (amountMinor > 0L) amountMinor else currentSettings.stipendAmountMinor,
-                    lastUsedAccountId = accountId,
-                    cycleViewMode = CycleViewMode.PAYDAY_CYCLE.name
+                    lastUsedAccountId = if (accountId != 0L) accountId else currentSettings.lastUsedAccountId,
+                    cycleViewMode = CycleViewMode.PAYDAY_CYCLE.name,
+                    paydayChecklistEnabled = true
                 )
             )
             cycleId
@@ -1106,6 +1110,7 @@ private fun AppSettingsEntity?.toDomain(): AppSettings {
         reminderDaysBefore = reminderDaysBefore,
         reminderHour = reminderHour,
         lastUsedAccountId = lastUsedAccountId,
-        cycleViewMode = CycleViewMode.fromString(cycleViewMode)
+        cycleViewMode = CycleViewMode.fromString(cycleViewMode),
+        paydayChecklistEnabled = paydayChecklistEnabled
     )
 }

@@ -31,8 +31,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -158,22 +162,21 @@ fun WawartsCard(
     )
 
     // Light mode uses crisp borderless cards with ultra-soft diffused elevation;
-    // Dark mode uses elevated tonal surfaces with whisper-subtle hairline borders.
+    // Dark mode uses calm tonal surfaces with understated hairline borders (no glaring white rims).
     val borderStroke: BorderStroke? = if (colors.isDark) {
-        val borderBrush = if (luminousHero) {
-            Brush.verticalGradient(
-                colors = listOf(
-                    accentGlowColor.copy(alpha = 0.30f),
-                    colors.borderTopGlow.copy(alpha = 0.55f),
-                    colors.border
+        if (luminousHero) {
+            BorderStroke(
+                0.75.dp,
+                Brush.verticalGradient(
+                    colors = listOf(
+                        accentGlowColor.copy(alpha = 0.18f),
+                        colors.border
+                    )
                 )
             )
         } else {
-            Brush.verticalGradient(
-                colors = listOf(colors.borderTopGlow.copy(alpha = 0.5f), borderColor)
-            )
+            BorderStroke(0.75.dp, borderColor)
         }
-        BorderStroke(1.dp, borderBrush)
     } else if (borderColor != colors.border) {
         BorderStroke(1.dp, borderColor)
     } else {
@@ -222,7 +225,7 @@ fun WawartsCard(
                 .then(
                     if (luminousHero) {
                         Modifier.drawBehind {
-                            val auraAlpha = if (colors.isDark) 0.13f else 0.06f
+                            val auraAlpha = if (colors.isDark) 0.08f else 0.05f
                             drawRect(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
@@ -539,6 +542,23 @@ fun EmptyStateCard(
                     Text(actionLabel, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
                 }
             }
+        }
+    }
+}
+
+/**
+ * Keeps status & navigation bar icons readable on Android 15 when ModalBottomSheet opens in Dark Mode.
+ */
+@Composable
+fun SyncModalSheetStatusBar() {
+    val colors = WawartsThemeTokens.colors
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !colors.isDark
+            controller.isAppearanceLightNavigationBars = !colors.isDark
         }
     }
 }

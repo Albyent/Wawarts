@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,6 +48,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +79,7 @@ import app.wawarts.ui.components.IconBadge
 import app.wawarts.ui.components.SectionHeader
 import app.wawarts.ui.components.SegmentedPillBar
 import app.wawarts.ui.components.StatusPill
+import app.wawarts.ui.components.SyncModalSheetStatusBar
 import app.wawarts.ui.components.TabularMoneyText
 import app.wawarts.ui.components.WawartsCard
 import app.wawarts.ui.components.WawartsIcons
@@ -545,6 +549,7 @@ private fun MarkRecurringBillPaidSheet(
         contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
+        SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -696,6 +701,7 @@ private fun RecurringBillEditorSheet(
         contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
+        SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -808,22 +814,30 @@ private fun RecurringBillEditorSheet(
             )
 
             if (expenseCategories.isNotEmpty()) {
+                val catRowState = rememberLazyListState()
+                LaunchedEffect(categoryId) {
+                    val idx = expenseCategories.indexOfFirst { it.id == categoryId }
+                    if (idx >= 0) {
+                        catRowState.animateScrollToItem(idx + 1)
+                    }
+                }
                 Spacer(Modifier.height(14.dp))
                 Text("Category", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    state = catRowState,
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    SelectablePill(
-                        label = "None",
-                        selected = categoryId == null,
-                        tint = colors.textSecondary,
-                        onClick = { categoryId = null }
-                    )
-                    expenseCategories.forEach { cat ->
+                    item(key = "cat_none") {
+                        SelectablePill(
+                            label = "None",
+                            selected = categoryId == null,
+                            tint = colors.textSecondary,
+                            onClick = { categoryId = null }
+                        )
+                    }
+                    items(expenseCategories, key = { it.id }) { cat ->
                         SelectablePill(
                             label = cat.name,
                             selected = categoryId == cat.id,

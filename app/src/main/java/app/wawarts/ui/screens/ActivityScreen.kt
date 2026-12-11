@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.wawarts.domain.AccountWithBalance
 import app.wawarts.domain.DateFormatters
 import app.wawarts.domain.FinanceEngine
 import app.wawarts.domain.MoneyFormatter
@@ -68,6 +70,7 @@ fun ActivityScreen(
     initialAccountFilterId: Long? = null,
     initialCategoryFilterId: Long? = null,
     onBack: (() -> Unit)? = null,
+    onEditAccount: ((AccountWithBalance) -> Unit)? = null,
     onEditTransaction: (TransactionItem) -> Unit,
     onAddTransaction: () -> Unit
 ) {
@@ -194,18 +197,40 @@ fun ActivityScreen(
                     }
                 }
                 Spacer(Modifier.width(10.dp))
-                Button(
-                    onClick = onAddTransaction,
-                    shape = RoundedCornerShape(999.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.accent,
-                        contentColor = colors.accentOn
-                    ),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                    if (onBack != null && activeAccount != null && onEditAccount != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.surfaceCard,
+                            border = if (colors.isDark) BorderStroke(0.75.dp, colors.border) else null,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            IconButton(onClick = { onEditAccount(activeAccount) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Edit account",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                    Button(
+                        onClick = onAddTransaction,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = colors.accentOn
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                    }
                 }
             }
         }

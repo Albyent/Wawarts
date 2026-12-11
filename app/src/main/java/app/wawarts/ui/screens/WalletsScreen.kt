@@ -274,60 +274,45 @@ fun WalletsScreen(
 
             if (ewalletAccounts.isNotEmpty()) {
                 item {
-                    SubgroupHeader(
-                        title = "E-Wallets",
-                        actionLabel = "+ E-Wallet",
-                        onActionClick = { onAddAccount(AccountType.EWALLET) }
-                    )
+                    SubgroupHeader(title = "E-Wallets")
                 }
                 items(ewalletAccounts, key = { it.id }) { acc ->
                     StandardAccountCard(
                         account = acc,
                         symbol = sym,
                         hide = hide,
-                        onClick = { onEditAccount(acc) },
-                        onAdjust = { onAdjustBalance(acc) },
-                        onOpenLedger = { onOpenAccountLedger(acc) }
+                        onClick = { onOpenAccountLedger(acc) },
+                        onAdjust = { onAdjustBalance(acc) }
                     )
                 }
             }
 
             if (bankAccounts.isNotEmpty()) {
                 item {
-                    SubgroupHeader(
-                        title = "Banks",
-                        actionLabel = "+ Bank",
-                        onActionClick = { onAddAccount(AccountType.BANK) }
-                    )
+                    SubgroupHeader(title = "Banks")
                 }
                 items(bankAccounts, key = { it.id }) { acc ->
                     StandardAccountCard(
                         account = acc,
                         symbol = sym,
                         hide = hide,
-                        onClick = { onEditAccount(acc) },
-                        onAdjust = { onAdjustBalance(acc) },
-                        onOpenLedger = { onOpenAccountLedger(acc) }
+                        onClick = { onOpenAccountLedger(acc) },
+                        onAdjust = { onAdjustBalance(acc) }
                     )
                 }
             }
 
             if (cashAccounts.isNotEmpty()) {
                 item {
-                    SubgroupHeader(
-                        title = "Cash",
-                        actionLabel = "+ Cash",
-                        onActionClick = { onAddAccount(AccountType.CASH) }
-                    )
+                    SubgroupHeader(title = "Cash")
                 }
                 items(cashAccounts, key = { it.id }) { acc ->
                     StandardAccountCard(
                         account = acc,
                         symbol = sym,
                         hide = hide,
-                        onClick = { onEditAccount(acc) },
-                        onAdjust = { onAdjustBalance(acc) },
-                        onOpenLedger = { onOpenAccountLedger(acc) }
+                        onClick = { onOpenAccountLedger(acc) },
+                        onAdjust = { onAdjustBalance(acc) }
                     )
                 }
             }
@@ -360,29 +345,15 @@ fun WalletsScreen(
                             tint = colors.info
                         )
                     }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (showSavingsPockets) "Hide" else "Show",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.textTertiary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { showSavingsPockets = !showSavingsPockets }
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        )
-                        Text(
-                            text = "+ Pocket",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.accent,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onAddAccount(AccountType.SAVINGS) }
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        )
-                    }
+                    Text(
+                        text = if (showSavingsPockets) "Hide" else "Show",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.textTertiary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { showSavingsPockets = !showSavingsPockets }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
                 }
             }
 
@@ -416,10 +387,9 @@ fun WalletsScreen(
                             account = acc,
                             symbol = sym,
                             hide = hide,
-                            onClick = { onEditAccount(acc) },
+                            onClick = { onOpenAccountLedger(acc) },
                             onDeposit = { onTransfer(null, acc.id) },
-                            onAdjust = { onAdjustBalance(acc) },
-                            onOpenLedger = { onOpenAccountLedger(acc) }
+                            onAdjust = { onAdjustBalance(acc) }
                         )
                     }
                 }
@@ -432,8 +402,6 @@ fun WalletsScreen(
                 Spacer(Modifier.height(4.dp))
                 SectionHeader(
                     title = "Credit Cards",
-                    actionLabel = "+ Card",
-                    onActionClick = { onAddAccount(AccountType.CREDIT_CARD) },
                     modifier = Modifier.padding(horizontal = 2.dp)
                 )
             }
@@ -442,10 +410,9 @@ fun WalletsScreen(
                     account = acc,
                     symbol = sym,
                     hide = hide,
-                    onClick = { onEditAccount(acc) },
+                    onClick = { onOpenAccountLedger(acc) },
                     onPayCard = { onTransfer(null, acc.id) },
-                    onAdjust = { onAdjustBalance(acc) },
-                    onOpenLedger = { onOpenAccountLedger(acc) }
+                    onAdjust = { onAdjustBalance(acc) }
                 )
             }
         }
@@ -465,8 +432,7 @@ fun WalletsScreen(
                     symbol = sym,
                     hide = hide,
                     onClick = { onEditAccount(acc) },
-                    onAdjust = null,
-                    onOpenLedger = { onOpenAccountLedger(acc) }
+                    onAdjust = null
                 )
             }
         }
@@ -568,16 +534,13 @@ private fun SubtotalPill(
 
 @Composable
 private fun SubgroupHeader(
-    title: String,
-    actionLabel: String,
-    onActionClick: () -> Unit
+    title: String
 ) {
     val colors = WawartsThemeTokens.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -587,15 +550,6 @@ private fun SubgroupHeader(
                 fontWeight = FontWeight.SemiBold
             ),
             color = colors.textTertiary
-        )
-        Text(
-            text = actionLabel,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = colors.accent,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onActionClick)
-                .padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
 }
@@ -735,8 +689,7 @@ private fun SavingsPocketCard(
     hide: Boolean,
     onClick: () -> Unit,
     onDeposit: () -> Unit,
-    onAdjust: () -> Unit,
-    onOpenLedger: () -> Unit
+    onAdjust: () -> Unit
 ) {
     val colors = WawartsThemeTokens.colors
     val tint = Color(account.colorHex)
@@ -832,13 +785,6 @@ private fun SavingsPocketCard(
                 tint = colors.textSecondary,
                 onClick = onAdjust
             )
-            Spacer(Modifier.width(8.dp))
-            CompactCardIconButton(
-                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
-                contentDescription = "Pocket ledger",
-                tint = colors.textSecondary,
-                onClick = onOpenLedger
-            )
         }
     }
 }
@@ -849,8 +795,7 @@ private fun StandardAccountCard(
     symbol: String,
     hide: Boolean,
     onClick: () -> Unit,
-    onAdjust: (() -> Unit)?,
-    onOpenLedger: () -> Unit
+    onAdjust: (() -> Unit)?
 ) {
     val colors = WawartsThemeTokens.colors
     val tint = Color(account.colorHex)
@@ -878,17 +823,21 @@ private fun StandardAccountCard(
                     if (account.institution.isNotBlank() && !account.institution.equals(account.name, ignoreCase = true)) {
                         add(account.institution)
                     }
-                    add(account.type.label)
+                    if (!account.name.equals(account.type.label, ignoreCase = true)) {
+                        add(account.type.label)
+                    }
                     if (!account.includeInSpendable && !account.isArchived) add("Excluded")
                     if (account.isArchived) add("Archived")
                 }.joinToString(" · ")
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (meta.isNotEmpty()) {
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
@@ -900,24 +849,13 @@ private fun StandardAccountCard(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (onAdjust != null) {
-                        CompactCardIconButton(
-                            icon = Icons.Rounded.Tune,
-                            contentDescription = "Adjust balance",
-                            tint = colors.textSecondary,
-                            onClick = onAdjust
-                        )
-                    }
-                    CompactCardIconButton(
-                        icon = Icons.AutoMirrored.Rounded.ReceiptLong,
-                        contentDescription = "View ledger",
+                if (onAdjust != null) {
+                    Spacer(Modifier.height(6.dp))
+                    CardQuickActionChip(
+                        icon = Icons.Rounded.Tune,
+                        label = "Adjust",
                         tint = colors.textSecondary,
-                        onClick = onOpenLedger
+                        onClick = onAdjust
                     )
                 }
             }
@@ -932,8 +870,7 @@ private fun CreditCardAccountCard(
     hide: Boolean,
     onClick: () -> Unit,
     onPayCard: () -> Unit,
-    onAdjust: () -> Unit,
-    onOpenLedger: () -> Unit
+    onAdjust: () -> Unit
 ) {
     val colors = WawartsThemeTokens.colors
     val owed = if (account.currentBalanceMinor < 0L) abs(account.currentBalanceMinor) else 0L
@@ -994,13 +931,6 @@ private fun CreditCardAccountCard(
                 label = "Adjust",
                 tint = colors.textSecondary,
                 onClick = onAdjust
-            )
-            Spacer(Modifier.width(8.dp))
-            CompactCardIconButton(
-                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
-                contentDescription = "Card ledger",
-                tint = colors.textSecondary,
-                onClick = onOpenLedger
             )
         }
     }

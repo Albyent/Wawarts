@@ -111,7 +111,7 @@ class FinanceEngineTest {
             TransactionItem(4L, TransactionType.DEBT_PAYMENT, 100_000L, 1L, "GCash", null, null, null, null, null, null, "Loan payment → GLoan", ts, 99L, paydayCycleId = 1L)
         )
         val cats = listOf(CategoryItem(1L, "Food", CategoryKind.EXPENSE, "food", 0xFFF97316, 200_000L, false, 0))
-        val settings = AppSettings(cycleViewMode = CycleViewMode.PAYDAY_CYCLE)
+        val settings = AppSettings(cycleViewMode = CycleViewMode.PAYDAY_CYCLE, paydayChecklistEnabled = true)
 
         val ov = FinanceEngine.computeOverview(accounts, txs, cats, emptyList(), settings, cycle, today, zone)
 
@@ -124,12 +124,38 @@ class FinanceEngineTest {
         assertEquals(1, ov.uncheckedPaydayItemsCount)
         assertEquals(2, ov.totalPaydayItemsCount)
 
+        // When Payday Checklist is OFF, reserved obligations stay 0 and Spendable Cash is untouched
+        val ovOff = FinanceEngine.computeOverview(
+            accounts, txs, cats, emptyList(),
+            settings.copy(paydayChecklistEnabled = false), cycle, today, zone
+        )
+        assertEquals(0L, ovOff.reservedForObligationsMinor)
+        assertEquals(800_000L, ovOff.freeToSpendMinor)
+        assertEquals(0, ovOff.uncheckedPaydayItemsCount)
+
         val split = FinanceEngine.computeIncomeSplit(txs, accounts)
         assertEquals(1_000_000L, split.totalIncomeMinor)
         assertEquals(151_500L, split.livingExpensesMinor)
         assertEquals(100_000L, split.debtRepaymentsMinor)
         assertEquals(150_000L, split.savingsContributionsMinor)
         assertEquals(598_500L, split.unspentMinor)
+
+        // Stats category & wallet breakdowns must reconcile 100% with Total Spent (including transfer fees!)
+        val stats = FinanceEngine.computeStats(
+            range = StatsRange.THIS_MONTH,
+            transactions = txs,
+            accounts = accounts,
+            categories = cats,
+            loans = emptyList(),
+            cycles = listOf(cycle),
+            settings = settings,
+            today = today,
+            zoneId = zone
+        )
+        assertEquals(151_500L, stats.totalSpentMinor)
+        assertEquals(151_500L, stats.categoryBreakdown.sumOf { it.spentMinor })
+        assertTrue(stats.categoryBreakdown.any { it.name == "Transfer Fees" && it.spentMinor == 1_500L })
+        assertEquals(151_500L, stats.accountBreakdown.sumOf { it.spentMinor })
     }
 
     @Test

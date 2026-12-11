@@ -1,10 +1,5 @@
 package app.wawarts.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -52,6 +47,7 @@ fun CalculatorKeypad(
     expression: String,
     onExpressionChange: (String) -> Unit,
     onDone: (() -> Unit)? = null,
+    onAnyKeyPress: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = WawartsThemeTokens.colors
@@ -67,25 +63,23 @@ fun CalculatorKeypad(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        AnimatedVisibility(
-            visible = expression.isNotEmpty() && (hasOperator || onDone != null),
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
+        // Fixed-height utility strip so keypad buttons NEVER jump vertically mid-equation
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            if (expression.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = colors.surfaceElevated,
-                    border = if (colors.isDark) BorderStroke(1.dp, colors.border) else null,
+                    border = if (colors.isDark) BorderStroke(0.75.dp, colors.border) else null,
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .clickable {
+                            onAnyKeyPress()
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onExpressionChange("")
                         }
@@ -97,58 +91,66 @@ fun CalculatorKeypad(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
+            } else {
+                Text(
+                    text = "Tip: use + − × ÷ to total items",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textTertiary
+                )
+            }
 
-                if (hasOperator && evaluatedDisplay != null) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = colors.accentSoft,
-                        border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.35f)),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onExpressionChange(evaluatedDisplay)
-                            }
-                    ) {
-                        Text(
-                            text = "= $evaluatedDisplay",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = colors.accent,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                        )
-                    }
-                } else if (onDone != null) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = colors.accentSoft,
-                        border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.35f)),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onDone()
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = "Done",
-                                tint = colors.accent,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "Done",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.accent
-                            )
+            if (hasOperator && evaluatedDisplay != null) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = colors.accentSoft,
+                    border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            onAnyKeyPress()
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onExpressionChange(evaluatedDisplay)
                         }
+                ) {
+                    Text(
+                        text = "= $evaluatedDisplay",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = colors.accent,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
+            } else if (expression.isNotEmpty() && onDone != null) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = colors.accentSoft,
+                    border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            onAnyKeyPress()
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onDone()
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Done",
+                            tint = colors.accent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Done",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.accent
+                        )
                     }
                 }
             }
@@ -158,6 +160,7 @@ fun CalculatorKeypad(
         KeypadRow(
             keys = listOf("7", "8", "9", "÷"),
             onKeyPress = { key ->
+                onAnyKeyPress()
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onExpressionChange(applyKeypadToken(expression, key))
             }
@@ -167,6 +170,7 @@ fun CalculatorKeypad(
         KeypadRow(
             keys = listOf("4", "5", "6", "×"),
             onKeyPress = { key ->
+                onAnyKeyPress()
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onExpressionChange(applyKeypadToken(expression, key))
             }
@@ -176,6 +180,7 @@ fun CalculatorKeypad(
         KeypadRow(
             keys = listOf("1", "2", "3", "−"),
             onKeyPress = { key ->
+                onAnyKeyPress()
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onExpressionChange(applyKeypadToken(expression, key))
             }
@@ -190,6 +195,7 @@ fun CalculatorKeypad(
                 label = ".",
                 isOperator = false,
                 onClick = {
+                    onAnyKeyPress()
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onExpressionChange(applyKeypadToken(expression, "."))
                 },
@@ -199,6 +205,7 @@ fun CalculatorKeypad(
                 label = "0",
                 isOperator = false,
                 onClick = {
+                    onAnyKeyPress()
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onExpressionChange(applyKeypadToken(expression, "0"))
                 },
@@ -206,12 +213,14 @@ fun CalculatorKeypad(
             )
             BackspaceKeyButton(
                 onClick = {
+                    onAnyKeyPress()
                     if (expression.isNotEmpty()) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onExpressionChange(expression.dropLast(1))
                     }
                 },
                 onLongClick = {
+                    onAnyKeyPress()
                     if (expression.isNotEmpty()) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onExpressionChange("")
@@ -223,6 +232,7 @@ fun CalculatorKeypad(
                 label = "+",
                 isOperator = true,
                 onClick = {
+                    onAnyKeyPress()
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onExpressionChange(applyKeypadToken(expression, "+"))
                 },

@@ -58,6 +58,7 @@ object BackupSerializer {
             put("reminderHour", payload.settings.reminderHour)
             if (payload.settings.lastUsedAccountId != null) put("lastUsedAccountId", payload.settings.lastUsedAccountId)
             put("cycleViewMode", payload.settings.cycleViewMode)
+            put("paydayChecklistEnabled", payload.settings.paydayChecklistEnabled)
         })
 
         root.put("accounts", JSONArray().apply {
@@ -238,7 +239,8 @@ object BackupSerializer {
                 reminderDaysBefore = settingsObj.optInt("reminderDaysBefore", 3).coerceIn(0, 14),
                 reminderHour = settingsObj.optInt("reminderHour", 9).coerceIn(0, 23),
                 lastUsedAccountId = settingsObj.optNullableLong("lastUsedAccountId"),
-                cycleViewMode = settingsObj.optString("cycleViewMode", "PAYDAY_CYCLE")
+                cycleViewMode = settingsObj.optString("cycleViewMode", "PAYDAY_CYCLE"),
+                paydayChecklistEnabled = settingsObj.optBoolean("paydayChecklistEnabled", false)
             )
         } else {
             AppSettingsEntity(onboardingCompleted = true)

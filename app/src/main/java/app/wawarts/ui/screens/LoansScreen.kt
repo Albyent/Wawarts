@@ -100,6 +100,7 @@ fun LoansScreen(
     onToggleLoanInStipend: (loanId: Long, included: Boolean) -> Unit,
     onConfigureStipend: () -> Unit,
     onStartPaydayFlow: () -> Unit,
+    onLogRegularIncome: () -> Unit,
     onCheckOffChecklistItem: (PaydayChecklistItem) -> Unit,
     onRemoveChecklistItem: (Long) -> Unit,
     onOpenRecurringBills: () -> Unit
@@ -107,7 +108,8 @@ fun LoansScreen(
     val colors = WawartsThemeTokens.colors
     val sym = state.settings.currencySymbol
     val hide = state.settings.hideBalances
-    var tabIndex by remember { mutableIntStateOf(0) } // 0 = Payday Plan, 1 = I Owe, 2 = Owed to Me
+    val paydayMode = state.settings.paydayChecklistEnabled
+    var tabIndex by remember { mutableIntStateOf(0) } // 0 = Payoff/Payday Plan, 1 = I Owe, 2 = Owed to Me
     var showSettled by remember { mutableStateOf(false) }
     var groupBorrowedByCounterparty by remember { mutableStateOf(false) }
     var billsPreviewExpanded by remember { mutableStateOf(false) }
@@ -164,12 +166,12 @@ fun LoansScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Loans & Payday",
+                        text = if (paydayMode) "Loans & Payday" else "Loans & Payoff",
                         style = MaterialTheme.typography.headlineMedium,
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Payday checklist, platforms, friends & bills",
+                        text = if (paydayMode) "Payday checklist, platforms, friends & bills" else "Platforms, friends & monthly payoff set-asides",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -195,16 +197,16 @@ fun LoansScreen(
 
         item {
             SegmentedPillBar(
-                options = listOf("Payday Plan", "I Owe", "Owed to Me"),
+                options = listOf(if (paydayMode) "Payday Plan" else "Payoff Plan", "I Owe", "Owed to Me"),
                 selectedIndex = tabIndex,
                 onSelect = { tabIndex = it }
             )
         }
 
         when (tabIndex) {
-            // TAB 0: PAYDAY PLAN
+            // TAB 0: PAYOFF / PAYDAY PLAN
             0 -> {
-                if (activeCycle != null) {
+                if (paydayMode && activeCycle != null) {
                     item(key = "active_payday_hero_${activeCycle.id}") {
                         ActivePaydayHeroCard(
                             cycle = activeCycle,
@@ -249,9 +251,11 @@ fun LoansScreen(
                         plan = plan,
                         symbol = sym,
                         hide = hide,
-                        isPrimaryHero = activeCycle == null,
+                        paydayModeEnabled = paydayMode,
+                        isPrimaryHero = !paydayMode || activeCycle == null,
                         onConfigureStipend = onConfigureStipend,
-                        onStartPaydayFlow = onStartPaydayFlow
+                        onStartPaydayFlow = onStartPaydayFlow,
+                        onLogRegularIncome = onLogRegularIncome
                     )
                 }
 
@@ -545,13 +549,15 @@ private fun ActivePaydayHeroCard(
                 .clip(RoundedCornerShape(999.dp))
                 .background(colors.surfaceElevated)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(progress)
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (progress >= 1f) colors.positive else colors.accent)
-            )
+            if (cycle.completedCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (progress >= 1f) colors.positive else colors.accent)
+                )
+            }
         }
 
         Spacer(Modifier.height(14.dp))
@@ -616,21 +622,19 @@ private fun ActivePaydayHeroCard(
 
         Spacer(Modifier.height(14.dp))
 
-        Button(
+        OutlinedButton(
             onClick = onStartPaydayFlow,
             shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.accent,
-                contentColor = colors.accentOn
-            ),
+            border = BorderStroke(1.dp, colors.borderStrong),
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(vertical = 11.dp)
+            contentPadding = PaddingValues(vertical = 10.dp)
         ) {
-            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                text = "Start New Payday",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                text = "Start New Payday Cycle",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary
             )
         }
     }
@@ -689,38 +693,27 @@ private fun PaydayChecklistRowCard(
             Spacer(Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None
-                        ),
-                        color = if (item.isCompleted) colors.textSecondary else colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    StatusPill(text = item.kind.label, tint = kindTint)
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None
+                    ),
+                    color = if (item.isCompleted) colors.textSecondary else colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val subtitle = when {
+                    item.isCompleted -> "Paid via ${item.paidFromAccountName ?: "Tracking only"}"
+                    item.kind == ChecklistItemKind.SAVINGS && !item.targetAccountName.isNullOrBlank() ->
+                        "To ${item.targetAccountName}"
+                    else -> item.kind.label
                 }
-                Spacer(Modifier.height(3.dp))
-                val subtitle = if (item.isCompleted) {
-                    val wallet = item.paidFromAccountName ?: "Tracking only"
-                    "Paid via $wallet"
-                } else {
-                    when (item.kind) {
-                        ChecklistItemKind.SAVINGS -> item.targetAccountName?.let { "Transfer to $it" } ?: "Savings transfer"
-                        ChecklistItemKind.RECURRING_BILL -> "Tap to log bill payment"
-                        ChecklistItemKind.LOAN_GROUP -> "Tap to pay & update loan balance"
-                    }
-                }
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textTertiary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (item.isCompleted) colors.textTertiary else kindTint.copy(alpha = 0.85f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -739,39 +732,22 @@ private fun PaydayChecklistRowCard(
                     showDecimalsIfZero = false
                 )
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(horizontalAlignment = Alignment.End) {
-                        TabularMoneyText(
-                            amountMinor = item.plannedAmountMinor,
-                            symbol = symbol,
-                            hide = hide,
-                            color = colors.textPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            showDecimalsIfZero = false
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(colors.accentSoft)
-                                .clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onCheckOff()
-                                }
-                                .padding(horizontal = 10.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = "Pay",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.accent
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(2.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    TabularMoneyText(
+                        amountMinor = item.plannedAmountMinor,
+                        symbol = symbol,
+                        hide = hide,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        showDecimalsIfZero = false
+                    )
                     IconButton(
                         onClick = onRemove,
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -791,9 +767,11 @@ private fun UpcomingObligationsPreviewCard(
     plan: StipendPlanSummary,
     symbol: String,
     hide: Boolean,
+    paydayModeEnabled: Boolean,
     isPrimaryHero: Boolean,
     onConfigureStipend: () -> Unit,
-    onStartPaydayFlow: () -> Unit
+    onStartPaydayFlow: () -> Unit,
+    onLogRegularIncome: () -> Unit
 ) {
     val colors = WawartsThemeTokens.colors
     WawartsCard(
@@ -866,18 +844,19 @@ private fun UpcomingObligationsPreviewCard(
             stipendMinor = plan.stipendAmountMinor,
             loansMinor = plan.totalPlannedLoansMinor,
             billsMinor = plan.totalPlannedBillsMinor,
-            savingsMinor = plan.plannedSavingsMinor
+            savingsMinor = plan.plannedSavingsMinor,
+            showLegend = false
         )
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Loans", style = MaterialTheme.typography.labelSmall, color = colors.textTertiary)
-                Spacer(Modifier.height(2.dp))
+                AllocationLegendDot(colors.negative, "Loans")
+                Spacer(Modifier.height(4.dp))
                 TabularMoneyText(
                     amountMinor = plan.totalPlannedLoansMinor,
                     symbol = symbol,
@@ -888,8 +867,8 @@ private fun UpcomingObligationsPreviewCard(
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("Bills", style = MaterialTheme.typography.labelSmall, color = colors.textTertiary)
-                Spacer(Modifier.height(2.dp))
+                AllocationLegendDot(colors.warning, "Bills")
+                Spacer(Modifier.height(4.dp))
                 TabularMoneyText(
                     amountMinor = plan.totalPlannedBillsMinor,
                     symbol = symbol,
@@ -900,8 +879,8 @@ private fun UpcomingObligationsPreviewCard(
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("Savings", style = MaterialTheme.typography.labelSmall, color = colors.textTertiary)
-                Spacer(Modifier.height(2.dp))
+                AllocationLegendDot(colors.info, "Savings")
+                Spacer(Modifier.height(4.dp))
                 TabularMoneyText(
                     amountMinor = plan.plannedSavingsMinor,
                     symbol = symbol,
@@ -912,12 +891,11 @@ private fun UpcomingObligationsPreviewCard(
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (plan.shortfallMinor > 0L) "Shortfall" else "Leftover",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textTertiary
+                AllocationLegendDot(
+                    color = if (plan.shortfallMinor > 0L) colors.negative else colors.accent,
+                    label = if (plan.shortfallMinor > 0L) "Shortfall" else "Leftover"
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(4.dp))
                 TabularMoneyText(
                     amountMinor = if (plan.shortfallMinor > 0L) -plan.shortfallMinor else plan.remainingStipendMinor,
                     symbol = symbol,
@@ -932,7 +910,7 @@ private fun UpcomingObligationsPreviewCard(
         Spacer(Modifier.height(16.dp))
 
         Button(
-            onClick = onStartPaydayFlow,
+            onClick = if (paydayModeEnabled) onStartPaydayFlow else onLogRegularIncome,
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = if (isPrimaryHero) colors.accent else colors.accentSoft,
@@ -942,7 +920,7 @@ private fun UpcomingObligationsPreviewCard(
             contentPadding = PaddingValues(vertical = 11.dp)
         ) {
             Text(
-                text = "Log Payday & Build Checklist",
+                text = if (paydayModeEnabled) "Log Payday & Build Checklist" else "Log Income Received",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
             )
         }
@@ -954,13 +932,15 @@ private fun PaydayAllocationBar(
     stipendMinor: Long,
     loansMinor: Long,
     billsMinor: Long,
-    savingsMinor: Long
+    savingsMinor: Long,
+    showLegend: Boolean = true
 ) {
     if (billsMinor <= 0L) {
         StipendAllocationBar(
             stipendMinor = stipendMinor,
             loansMinor = loansMinor,
-            savingsMinor = savingsMinor
+            savingsMinor = savingsMinor,
+            showLegend = showLegend
         )
         return
     }
@@ -1020,15 +1000,17 @@ private fun PaydayAllocationBar(
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            AllocationLegendDot(colors.negative, "Loans")
-            AllocationLegendDot(colors.warning, "Bills")
-            AllocationLegendDot(colors.info, "Savings")
-            AllocationLegendDot(colors.accent, "Free")
+        if (showLegend) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AllocationLegendDot(colors.negative, "Loans")
+                AllocationLegendDot(colors.warning, "Bills")
+                AllocationLegendDot(colors.info, "Savings")
+                AllocationLegendDot(colors.accent, "Leftover")
+            }
         }
     }
 }

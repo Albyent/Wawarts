@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.wawarts.domain.AccountType
@@ -42,6 +43,7 @@ object WawartsIcons {
         "cash" -> Icons.Rounded.Payments
         "savings" -> Icons.Rounded.Savings
         "card" -> Icons.Rounded.CreditCard
+        "swap" -> Icons.Rounded.SwapHoriz
         "work" -> Icons.Rounded.Work
         else -> Icons.Rounded.Sell
     }

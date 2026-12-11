@@ -61,6 +61,7 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.roundToInt
 
 /**
  * Upgraded interactive bar chart with vertical gradient fills, dashed guides,
@@ -380,11 +381,11 @@ fun CategoryDonutChart(
 
             if (categories.isEmpty() || totalSpentMinor <= 0L) return@Canvas
 
-            val gapDegrees = if (categories.size > 1) 7.5f else 0f
+            val gapDegrees = if (categories.size > 1) 2.2f else 0f
             var startAngle = -90f
             categories.forEach { cat ->
                 val rawSweep = cat.shareFraction * 360f * sweepProgress
-                val sweep = (rawSweep - gapDegrees).coerceAtLeast(2f)
+                val sweep = (rawSweep - gapDegrees).coerceAtLeast(1.5f)
                 val isSelected = selectedCategoryId == cat.categoryId
                 val dimmed = selectedCategoryId != null && !isSelected
                 val sliceColor = Color(cat.colorHex)
@@ -399,7 +400,7 @@ fun CategoryDonutChart(
                         size = arcSize,
                         style = Stroke(
                             width = selectedStroke + 8.dp.toPx(),
-                            cap = StrokeCap.Round
+                            cap = StrokeCap.Butt
                         )
                     )
                 }
@@ -413,7 +414,7 @@ fun CategoryDonutChart(
                     size = arcSize,
                     style = Stroke(
                         width = if (isSelected) selectedStroke else baseStroke,
-                        cap = StrokeCap.Round
+                        cap = StrokeCap.Butt
                     )
                 )
                 startAngle += rawSweep
@@ -443,7 +444,7 @@ fun CategoryDonutChart(
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = "${(selectedItem.shareFraction * 100).toInt()}% of spend",
+                    text = "${(selectedItem.shareFraction * 100f).roundToInt()}% of spend",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = Color(selectedItem.colorHex)
                 )
@@ -464,7 +465,7 @@ fun CategoryDonutChart(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "${categories.size} categories",
+                    text = "${categories.size} ${if (categories.size == 1) "category" else "categories"}",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.textTertiary
                 )
@@ -481,6 +482,7 @@ fun StipendAllocationBar(
     stipendMinor: Long,
     loansMinor: Long,
     savingsMinor: Long,
+    showLegend: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val colors = WawartsThemeTokens.colors
@@ -529,15 +531,17 @@ fun StipendAllocationBar(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        if (showLegend) {
+            Spacer(Modifier.height(10.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            LegendDot(color = colors.negative, label = "Loans")
-            LegendDot(color = colors.info, label = "Savings")
-            LegendDot(color = colors.accent, label = "Free to Spend")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                LegendDot(color = colors.negative, label = "Loans")
+                LegendDot(color = colors.info, label = "Savings")
+                LegendDot(color = colors.accent, label = "Leftover")
+            }
         }
     }
 }
@@ -580,7 +584,7 @@ fun IncomeSplitChart(
 
     val segments = remember(split, colors) {
         listOf(
-            SplitSegment("Living Expenses", split.livingExpensesMinor, colors.accent),
+            SplitSegment("Living Expenses", split.livingExpensesMinor, colors.negative),
             SplitSegment("Debt Repaid", split.debtRepaymentsMinor, colors.warning),
             SplitSegment("Savings Added", split.savingsContributionsMinor, colors.info),
             SplitSegment("Unspent", if (hasIncome) split.unspentMinor else 0L, colors.positive)
@@ -736,17 +740,8 @@ private fun IncomeSplitTile(
     } else {
         "—"
     }
-    val tileShape = RoundedCornerShape(14.dp)
-
     Column(
-        modifier = modifier
-            .clip(tileShape)
-            .background(colors.surfaceElevated)
-            .then(
-                if (colors.isDark) Modifier.border(1.dp, colors.border, tileShape)
-                else Modifier
-            )
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 4.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

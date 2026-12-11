@@ -273,6 +273,7 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                             onSelectCurrency = viewModel::updateCurrency,
                             onEditBudget = { showBudgetSheet = true },
                             onConfigurePayday = { showPaydayConfigSheet = true },
+                            onTogglePaydayChecklist = viewModel::updatePaydayChecklistEnabled,
                             onOpenRecurringBills = { overlayRoute = OverlayRoute.RecurringBills },
                             onToggleAppLock = viewModel::updateAppLockEnabled,
                             onToggleRecentsBlur = viewModel::updateRecentsPrivacyBlur,
@@ -315,6 +316,11 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                             initialAccountFilterId = route.accountId,
                             initialCategoryFilterId = route.categoryId,
                             onBack = { overlayRoute = OverlayRoute.None },
+                            onEditAccount = { acc ->
+                                accEditing = acc
+                                accPresetType = acc.type
+                                accSheetOpen = true
+                            },
                             onEditTransaction = { tx -> openQuickAdd(type = tx.type, editing = tx) },
                             onAddTransaction = { openQuickAdd(TransactionType.EXPENSE) }
                         )
@@ -378,6 +384,7 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                                         },
                                         onConfigureStipend = { showPaydayConfigSheet = true },
                                         onStartPaydayFlow = { showStartPaydaySheet = true },
+                                        onLogRegularIncome = { openQuickAdd(TransactionType.INCOME) },
                                         onCheckOffChecklistItem = { checkOffItemTarget = it },
                                         onRemoveChecklistItem = viewModel::removeChecklistItem,
                                         onOpenRecurringBills = { overlayRoute = OverlayRoute.RecurringBills }
@@ -418,17 +425,17 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                             }
                         }
 
-                        // Soft bottom fade gradient behind the floating pill dock
+                        // Solid bottom fade scrim behind the floating pill dock so scrolled cards never bleed under its corners
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .height(106.dp)
+                                .height(128.dp)
                                 .background(
                                     Brush.verticalGradient(
                                         0.0f to Color.Transparent,
-                                        0.55f to colors.canvas.copy(alpha = 0.88f),
-                                        0.82f to colors.canvas,
+                                        0.32f to colors.canvas.copy(alpha = 0.88f),
+                                        0.56f to colors.canvas,
                                         1.0f to colors.canvas
                                     )
                                 )
@@ -597,7 +604,18 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                 StartPaydayFlowSheet(
                     state = state,
                     onDismiss = { showStartPaydaySheet = false },
-                    onConfirm = viewModel::startPaydayCycle
+                    onConfirm = { label, amount, accountId, nextEpoch, allocations, note, recordIncome, startMs ->
+                        viewModel.startPaydayCycle(
+                            label = label,
+                            amountMinor = amount,
+                            accountId = accountId,
+                            expectedNextPaydayEpochDay = nextEpoch,
+                            allocations = allocations,
+                            note = note,
+                            recordIncomeTransaction = recordIncome,
+                            startEpochMs = startMs
+                        )
+                    }
                 )
             }
 
@@ -627,6 +645,7 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                 PaydayPlanConfigSheet(
                     settings = state.settings,
                     onDismiss = { showPaydayConfigSheet = false },
+                    onTogglePaydayChecklist = viewModel::updatePaydayChecklistEnabled,
                     onSave = viewModel::updateStipendConfig
                 )
             }
@@ -670,10 +689,7 @@ private fun FloatingCapsuleNavBar(
         Modifier.shadow(16.dp, shape, ambientColor = Color(0x1C0F172A), spotColor = Color(0x240F172A))
     } else Modifier
     val borderStroke = if (colors.isDark) {
-        BorderStroke(
-            1.dp,
-            Brush.verticalGradient(listOf(colors.borderTopGlow, colors.border))
-        )
+        BorderStroke(0.75.dp, colors.borderStrong)
     } else null
 
     Surface(

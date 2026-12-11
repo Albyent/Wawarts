@@ -336,7 +336,9 @@ object FinanceEngine {
         val netWorth = activeAccounts.sumOf { it.currentBalanceMinor }
 
         val currentYm = YearMonth.from(today)
-        val useActiveCycle = activeCycle != null && settings.cycleViewMode == CycleViewMode.PAYDAY_CYCLE
+        val useActiveCycle = settings.paydayChecklistEnabled &&
+            activeCycle != null &&
+            settings.cycleViewMode == CycleViewMode.PAYDAY_CYCLE
 
         val (periodStartMs, periodEndMs, cycleLabel, daysElapsed, daysRemaining) = if (useActiveCycle) {
             val cycle = activeCycle!!
@@ -377,9 +379,10 @@ object FinanceEngine {
         val overdueCount = openBorrowed.count { it.dueDateEpochDay != null && it.dueDateEpochDay < todayEpochDay }
 
         // Reserved obligations:
-        // 1. If an active Payday Checklist has unchecked items, reserve their exact planned total.
-        // 2. Otherwise, reserve any borrowed loans due within the current period or overdue.
-        val reservedAmount = if (activeCycle != null && activeCycle.checklistItems.isNotEmpty()) {
+        // Only reserve from Free-to-Spend when Payday Cycles & Checklist is enabled.
+        val reservedAmount = if (!settings.paydayChecklistEnabled) {
+            0L
+        } else if (activeCycle != null && activeCycle.checklistItems.isNotEmpty()) {
             activeCycle.totalReservedUnpaidMinor
         } else {
             val cutoffEpochDay = today.plusDays(daysRemaining.toLong()).toEpochDay()
@@ -400,8 +403,12 @@ object FinanceEngine {
         val dailySafeSpend = if (freeToSpend > 0L) freeToSpend / max(1, daysRemaining) else 0L
         val topCategories = computeCategoryBreakdown(periodTxs, categories).take(5)
 
-        val uncheckedCount = activeCycle?.checklistItems?.count { !it.isCompleted } ?: 0
-        val totalChecklistCount = activeCycle?.checklistItems?.size ?: 0
+        val uncheckedCount = if (settings.paydayChecklistEnabled) {
+            activeCycle?.checklistItems?.count { !it.isCompleted } ?: 0
+        } else 0
+        val totalChecklistCount = if (settings.paydayChecklistEnabled) {
+            activeCycle?.checklistItems?.size ?: 0
+        } else 0
 
         return OverviewSnapshot(
             spendableCashMinor = spendableCash,
@@ -444,9 +451,17 @@ object FinanceEngine {
     ): List<CategorySpendSummary> {
         val catMap = categories.associateBy { it.id }
         val byCat = HashMap<Long?, MutableList<TransactionItem>>()
+        var transferFeesMinor = 0L
+        var transferFeeCount = 0
         for (tx in transactions) {
-            if (isLivingExpense(tx) || tx.type == TransactionType.REFUND) {
-                byCat.getOrPut(tx.categoryId) { mutableListOf() }.add(tx)
+            when {
+                isLivingExpense(tx) || tx.type == TransactionType.REFUND -> {
+                    byCat.getOrPut(tx.categoryId) { mutableListOf() }.add(tx)
+                }
+                isTransferFeeExpense(tx) -> {
+                    transferFeesMinor += tx.feeMinor
+                    transferFeeCount += 1
+                }
             }
         }
 
@@ -457,10 +472,30 @@ object FinanceEngine {
             if (net <= 0L) return@mapNotNull null
             val cat = catId?.let { catMap[it] }
             Triple(catId, cat, Pair(net, list.count { isLivingExpense(it) }))
-        }.sortedByDescending { it.third.first }
+        }.toMutableList()
 
-        val totalSpent = rawItems.sumOf { it.third.first }.coerceAtLeast(1L)
-        return rawItems.map { (catId, cat, metrics) ->
+        if (transferFeesMinor > 0L) {
+            rawItems.add(
+                Triple(
+                    -1L,
+                    CategoryItem(
+                        id = -1L,
+                        name = "Transfer Fees",
+                        kind = CategoryKind.EXPENSE,
+                        iconKey = "swap",
+                        colorHex = 0xFF64748B,
+                        monthlyLimitMinor = null,
+                        isArchived = false,
+                        sortOrder = Int.MAX_VALUE
+                    ),
+                    Pair(transferFeesMinor, transferFeeCount)
+                )
+            )
+        }
+
+        val sorted = rawItems.sortedByDescending { it.third.first }
+        val totalSpent = sorted.sumOf { it.third.first }.coerceAtLeast(1L)
+        return sorted.map { (catId, cat, metrics) ->
             CategorySpendSummary(
                 categoryId = catId,
                 name = cat?.name ?: "Uncategorized",
@@ -807,12 +842,16 @@ object FinanceEngine {
         val debtSavingsTrends = computeDebtAndSavingsTrends(accounts, transactions, loans, today, zoneId)
 
         val accMap = accounts.associateBy { it.id }
-        val accSpends = filtered
-            .filter { isLivingExpense(it) }
-            .groupBy { it.accountId }
-            .mapNotNull { (accId, list) ->
+        val spendByAcc = HashMap<Long, Long>()
+        for (tx in filtered) {
+            when {
+                isLivingExpense(tx) -> spendByAcc[tx.accountId] = (spendByAcc[tx.accountId] ?: 0L) + tx.amountMinor
+                isTransferFeeExpense(tx) -> spendByAcc[tx.accountId] = (spendByAcc[tx.accountId] ?: 0L) + tx.feeMinor
+            }
+        }
+        val accSpends = spendByAcc.entries
+            .mapNotNull { (accId, sum) ->
                 val acc = accMap[accId] ?: return@mapNotNull null
-                val sum = list.sumOf { it.amountMinor }
                 if (sum <= 0L) null else Pair(acc, sum)
             }
             .sortedByDescending { it.second }

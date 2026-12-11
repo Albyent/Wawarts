@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -30,11 +31,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,7 +63,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,12 +79,14 @@ import app.wawarts.domain.CategoryItem
 import app.wawarts.domain.CategoryKind
 import app.wawarts.domain.CategorySpendSummary
 import app.wawarts.domain.DateFormatters
+import app.wawarts.domain.FinanceEngine
 import app.wawarts.domain.MoneyFormatter
 import app.wawarts.domain.TransactionItem
 import app.wawarts.domain.TransactionType
 import app.wawarts.ui.components.CalculatorKeypad
 import app.wawarts.ui.components.SegmentedPillBar
 import app.wawarts.ui.components.StatusPill
+import app.wawarts.ui.components.SyncModalSheetStatusBar
 import app.wawarts.ui.components.TabularMoneyText
 import app.wawarts.ui.components.WawartsIcons
 import app.wawarts.ui.theme.WawartsThemeTokens
@@ -132,6 +137,8 @@ fun TransactionEditorSheet(
 ) {
     val colors = WawartsThemeTokens.colors
     val haptics = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
+    val localView = LocalView.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val activeAccounts = remember(accounts) { accounts.filter { !it.isArchived } }
 
@@ -188,6 +195,8 @@ fun TransactionEditorSheet(
     }
 
     var note by remember { mutableStateOf(editing?.note.orEmpty()) }
+    var noteExpanded by remember { mutableStateOf(editing?.note?.isNotBlank() == true) }
+    var dateExpanded by remember { mutableStateOf(false) }
 
     val today = remember { LocalDate.now() }
     val yesterday = remember { today.minusDays(1) }
@@ -251,16 +260,23 @@ fun TransactionEditorSheet(
         sheetState = sheetState,
         containerColor = colors.surfaceCard,
         contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        modifier = Modifier.statusBarsPadding()
     ) {
+        SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .imePadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 4.dp)
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 4.dp)
+            ) {
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -306,7 +322,7 @@ fun TransactionEditorSheet(
                     val createModes = listOf("Expense", "Income", "Transfer", "Loan")
                     val selectedIdx = when (type) {
                         TransactionType.EXPENSE -> 0
-                        TransactionType.INCOME -> 1
+                        TransactionType.INCOME, TransactionType.REFUND -> 1
                         TransactionType.TRANSFER -> 2
                         else -> 0
                     }
@@ -409,18 +425,14 @@ fun TransactionEditorSheet(
                         }
                     }
 
-                    AnimatedVisibility(
-                        visible = hasOp,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
+                    // Fixed-height preview slot so keypad never jumps when an operator is typed
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(20.dp),
+                        contentAlignment = Alignment.CenterEnd
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        if (hasOp) {
                             Text(
                                 text = "= ${MoneyFormatter.format(evaluatedMinor, currencySymbol, hide = false)}",
                                 style = MaterialTheme.typography.titleSmall.copy(
@@ -429,8 +441,39 @@ fun TransactionEditorSheet(
                                 ),
                                 color = colors.accent
                             )
+                        } else if (type == TransactionType.TRANSFER) {
+                            val liveFee = MoneyFormatter.parseToMinor(feeText) ?: 0L
+                            if (liveFee > 0L && evaluatedMinor > 0L) {
+                                Text(
+                                    text = "Total debited: ${MoneyFormatter.format(evaluatedMinor + liveFee, currencySymbol, hide = false, showDecimalsIfZero = false)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = colors.textTertiary
+                                )
+                            }
                         }
                     }
+                }
+            }
+
+            if (editing == null && (type == TransactionType.INCOME || type == TransactionType.REFUND)) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SelectablePill(
+                        label = "Regular Income",
+                        selected = type == TransactionType.INCOME,
+                        tint = colors.positive,
+                        onClick = { type = TransactionType.INCOME }
+                    )
+                    SelectablePill(
+                        label = "Refund (offsets expense)",
+                        selected = type == TransactionType.REFUND,
+                        tint = colors.info,
+                        onClick = { type = TransactionType.REFUND }
+                    )
                 }
             }
 
@@ -575,71 +618,168 @@ fun TransactionEditorSheet(
             // Built-in 4x4 Calculator Keypad
             CalculatorKeypad(
                 expression = amountExpr,
-                onExpressionChange = { amountExpr = it }
+                onExpressionChange = { amountExpr = it },
+                onAnyKeyPress = {
+                    focusManager.clearFocus(force = true)
+                    localView.clearFocus()
+                }
             )
 
-            // Tucked-away collapsed Bill Split section (Expense mode only)
-            if (type == TransactionType.EXPENSE && editing == null) {
-                Spacer(Modifier.height(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = colors.surfaceElevated,
-                    border = if (colors.isDark) BorderStroke(1.dp, colors.border) else null,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    splitExpanded = !splitExpanded
-                                }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Group,
-                                    contentDescription = null,
-                                    tint = if (splitExpanded) colors.accent else colors.textSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "Split with friends?",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (splitExpanded) colors.accent else colors.textPrimary
-                                )
-                                if (splitExpanded && validFriendShares.isNotEmpty()) {
-                                    StatusPill(
-                                        text = "${validFriendShares.size} friend${if (validFriendShares.size == 1) "" else "s"}",
-                                        tint = colors.accent
-                                    )
-                                }
+            Spacer(Modifier.height(10.dp))
+
+            // Single Compact Toolbar Row (Date · Note · Split) so Expense fits 100% above the fold
+            val dateLabel = when (selectedDate) {
+                today -> "Today"
+                yesterday -> "Yesterday"
+                else -> DateFormatters.formatShortDate(selectedDate.toEpochDay())
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CompactToolbarPill(
+                    icon = Icons.Rounded.CalendarMonth,
+                    label = dateLabel,
+                    active = dateExpanded || selectedDate != today,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        dateExpanded = !dateExpanded
+                    }
+                )
+                CompactToolbarPill(
+                    icon = Icons.Rounded.Edit,
+                    label = if (note.isNotBlank()) note.take(18) else "Add note",
+                    active = noteExpanded || note.isNotBlank(),
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        noteExpanded = !noteExpanded
+                    }
+                )
+                if (type == TransactionType.EXPENSE && editing == null) {
+                    CompactToolbarPill(
+                        icon = Icons.Rounded.Group,
+                        label = if (validFriendShares.isNotEmpty()) "Split (${validFriendShares.size})" else "Split",
+                        active = splitExpanded || validFriendShares.isNotEmpty(),
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            splitExpanded = !splitExpanded
+                        }
+                    )
+                }
+            }
+
+            // Expandable Date Selector
+            AnimatedVisibility(
+                visible = dateExpanded,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SelectablePill(
+                            label = "Today",
+                            selected = selectedDate == today && !customDateExpanded,
+                            tint = colors.accent,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedDate = today
+                                customDateExpanded = false
                             }
-                            Icon(
-                                imageVector = if (splitExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = null,
-                                tint = colors.textTertiary,
-                                modifier = Modifier.size(20.dp)
+                        )
+                        SelectablePill(
+                            label = "Yesterday",
+                            selected = selectedDate == yesterday && !customDateExpanded,
+                            tint = colors.accent,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedDate = yesterday
+                                customDateExpanded = false
+                            }
+                        )
+                        val isOtherDate = selectedDate != today && selectedDate != yesterday
+                        SelectablePill(
+                            label = if (isOtherDate) DateFormatters.formatShortDate(selectedDate.toEpochDay()) else "Other date",
+                            selected = isOtherDate || customDateExpanded,
+                            tint = colors.accent,
+                            onClick = { customDateExpanded = !customDateExpanded }
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = customDateExpanded,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Column {
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = customDateText,
+                                onValueChange = { raw ->
+                                    customDateText = raw
+                                    DateFormatters.parseIsoDate(raw)?.let { epochDay ->
+                                        selectedDate = LocalDate.ofEpochDay(epochDay)
+                                    }
+                                },
+                                label = { Text("Date (YYYY-MM-DD)") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = wawartsTextFieldColors(),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
+                    }
+                }
+            }
 
-                        AnimatedVisibility(
-                            visible = splitExpanded,
-                            enter = fadeIn() + expandVertically(),
-                            exit = fadeOut() + shrinkVertically()
+            // Expandable Note Input
+            AnimatedVisibility(
+                visible = noteExpanded,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it },
+                        label = { Text("Note / Merchant (optional)") },
+                        placeholder = { Text(if (type == TransactionType.TRANSFER) "e.g. Monthly savings" else "e.g. Coffee, Grab") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = wawartsTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            // Expandable Bill Split Builder (Expense mode only)
+            if (type == TransactionType.EXPENSE && editing == null) {
+                AnimatedVisibility(
+                    visible = splitExpanded,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.surfaceElevated,
+                        border = if (colors.isDark) BorderStroke(0.75.dp, colors.border) else null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
                                 Box(
                                     Modifier
                                         .fillMaxWidth()
@@ -810,172 +950,154 @@ fun TransactionEditorSheet(
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = "Add Friend",
+                                        text = if (validFriendShares.isNotEmpty()) "Add another friend" else "Add Friend",
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                         color = colors.textPrimary
                                     )
                                 }
 
-                                Text(
-                                    text = "Each friend's share automatically creates an 'Owed to Me' loan without inflating your living expenses.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textTertiary
-                                )
-                            }
+                            Text(
+                                text = "Each friend's share automatically creates an 'Owed to Me' loan without inflating your living expenses.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textTertiary
+                            )
                         }
                     }
                 }
             }
 
             Spacer(Modifier.height(10.dp))
+            } // End scrollable content
 
-            // Quick Date Chips (Today, Yesterday, Custom)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SelectablePill(
-                    label = "Today",
-                    selected = selectedDate == today && !customDateExpanded,
-                    tint = colors.accent,
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        selectedDate = today
-                        customDateExpanded = false
-                    }
-                )
-                SelectablePill(
-                    label = "Yesterday",
-                    selected = selectedDate == yesterday && !customDateExpanded,
-                    tint = colors.accent,
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        selectedDate = yesterday
-                        customDateExpanded = false
-                    }
-                )
-                val isOtherDate = selectedDate != today && selectedDate != yesterday
-                SelectablePill(
-                    label = if (isOtherDate) DateFormatters.formatShortDate(selectedDate.toEpochDay()) else "Other date",
-                    selected = isOtherDate || customDateExpanded,
-                    tint = colors.accent,
-                    onClick = { customDateExpanded = !customDateExpanded }
-                )
-            }
-
-            AnimatedVisibility(
-                visible = customDateExpanded,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                Column {
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = customDateText,
-                        onValueChange = { raw ->
-                            customDateText = raw
-                            DateFormatters.parseIsoDate(raw)?.let { epochDay ->
-                                selectedDate = LocalDate.ofEpochDay(epochDay)
-                            }
-                        },
-                        label = { Text("Date (YYYY-MM-DD)") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = wawartsTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            // Optional Note
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                label = { Text("Note / Merchant (optional)") },
-                placeholder = { Text(if (type == TransactionType.TRANSFER) "e.g. Monthly savings" else "e.g. Coffee, Grab") },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = wawartsTextFieldColors(),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(Modifier.height(16.dp))
-
-            val feeMinor = if (type == TransactionType.TRANSFER) (MoneyFormatter.parseToMinor(feeText) ?: 0L) else 0L
-            val splitValid = isBillSplitActive &&
-                accountId != 0L &&
-                (customMyShareEnabled || totalFriendShareMinor <= evaluatedMinor) &&
-                (effectiveMyShareMinor > 0L || validFriendShares.isNotEmpty())
-            val normalValid = evaluatedMinor > 0L &&
-                accountId != 0L &&
-                (type != TransactionType.TRANSFER || (toAccountId != 0L && toAccountId != accountId))
-            val canSave = if (isBillSplitActive) splitValid else normalValid
-
-            Button(
-                onClick = {
-                    val time = if (selectedDate == today) LocalTime.now() else LocalTime.NOON
-                    val ts = selectedDate.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    if (isBillSplitActive) {
-                        onSaveBillSplit(
-                            effectiveMyShareMinor,
-                            accountId,
-                            categoryId,
-                            note,
-                            ts,
-                            validFriendShares
-                        )
-                    } else {
-                        val finalAmount = if (editing != null && editing.type == TransactionType.ADJUSTMENT && editing.amountMinor < 0L) {
-                            -evaluatedMinor
-                        } else {
-                            evaluatedMinor
-                        }
-                        onSave(
-                            editing?.id ?: 0L,
-                            type,
-                            finalAmount,
-                            accountId,
-                            if (type == TransactionType.TRANSFER) toAccountId else null,
-                            if (showCategories) categoryId else null,
-                            note,
-                            ts,
-                            feeMinor
-                        )
-                    }
-                    onDismiss()
-                },
-                enabled = canSave,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.accent,
-                    contentColor = colors.accentOn
-                ),
+            // Sticky Bottom Save Bar (always visible above gesture bar)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .height(0.75.dp)
+                    .background(colors.border)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.surfaceCard)
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
             ) {
-                val buttonLabel = when {
-                    isBillSplitActive -> {
-                        val totalOut = effectiveMyShareMinor + validFriendShares.sumOf { it.amountMinor }
-                        "Save Split · ${MoneyFormatter.format(totalOut, currencySymbol, hide = false, showDecimalsIfZero = false)}"
-                    }
-                    editing != null -> "Update Transaction"
-                    evaluatedMinor > 0L -> "Save ${type.label} · ${MoneyFormatter.format(evaluatedMinor, currencySymbol, hide = false, showDecimalsIfZero = false)}"
-                    else -> "Save ${type.label}"
-                }
-                Text(
-                    text = buttonLabel,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum"
-                    )
-                )
-            }
+                val feeMinor = if (type == TransactionType.TRANSFER) (MoneyFormatter.parseToMinor(feeText) ?: 0L) else 0L
+                val splitValid = isBillSplitActive &&
+                    accountId != 0L &&
+                    (customMyShareEnabled || totalFriendShareMinor <= evaluatedMinor) &&
+                    (effectiveMyShareMinor > 0L || validFriendShares.isNotEmpty())
+                val normalValid = evaluatedMinor > 0L &&
+                    accountId != 0L &&
+                    (type != TransactionType.TRANSFER || (toAccountId != 0L && toAccountId != accountId))
+                val canSave = if (isBillSplitActive) splitValid else normalValid
 
-            Spacer(Modifier.height(14.dp))
+                Button(
+                    onClick = {
+                        val time = if (selectedDate == today) LocalTime.now() else LocalTime.NOON
+                        val ts = selectedDate.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                        if (isBillSplitActive) {
+                            onSaveBillSplit(
+                                effectiveMyShareMinor,
+                                accountId,
+                                categoryId,
+                                note,
+                                ts,
+                                validFriendShares
+                            )
+                        } else {
+                            val finalAmount = if (editing != null && editing.type == TransactionType.ADJUSTMENT && editing.amountMinor < 0L) {
+                                -evaluatedMinor
+                            } else {
+                                evaluatedMinor
+                            }
+                            onSave(
+                                editing?.id ?: 0L,
+                                type,
+                                finalAmount,
+                                accountId,
+                                if (type == TransactionType.TRANSFER) toAccountId else null,
+                                if (showCategories) categoryId else null,
+                                note,
+                                ts,
+                                feeMinor
+                            )
+                        }
+                        onDismiss()
+                    },
+                    enabled = canSave,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.accentOn
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                ) {
+                    val buttonLabel = when {
+                        isBillSplitActive -> {
+                            val totalOut = effectiveMyShareMinor + validFriendShares.sumOf { it.amountMinor }
+                            "Save Split · ${MoneyFormatter.format(totalOut, currencySymbol, hide = false, showDecimalsIfZero = false)}"
+                        }
+                        editing != null -> "Update Transaction"
+                        type == TransactionType.TRANSFER && evaluatedMinor > 0L && feeMinor > 0L ->
+                            "Save Transfer · ${MoneyFormatter.format(evaluatedMinor, currencySymbol, hide = false, showDecimalsIfZero = false)} (+${MoneyFormatter.format(feeMinor, currencySymbol, hide = false, showDecimalsIfZero = false)} fee)"
+                        evaluatedMinor > 0L -> "Save ${type.label} · ${MoneyFormatter.format(evaluatedMinor, currencySymbol, hide = false, showDecimalsIfZero = false)}"
+                        else -> "Save ${type.label}"
+                    }
+                    Text(
+                        text = buttonLabel,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactToolbarPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = WawartsThemeTokens.colors
+    val shape = RoundedCornerShape(10.dp)
+    Surface(
+        shape = shape,
+        color = if (active) colors.accentSoft else colors.surfaceElevated,
+        border = BorderStroke(0.75.dp, if (active) colors.accent.copy(alpha = 0.45f) else colors.border),
+        modifier = Modifier
+            .clip(shape)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (active) colors.accent else colors.textSecondary,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = if (active) colors.accent else colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1012,6 +1134,7 @@ fun AdjustBalanceSheet(
         contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
+        SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1249,6 +1372,7 @@ fun AccountEditorSheet(
         contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
+        SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1480,6 +1604,7 @@ fun CategoryEditorSheet(
         contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
+        SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1609,9 +1734,13 @@ fun CategoryDrilldownSheet(
     val colors = WawartsThemeTokens.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val matching = remember(transactions, category) {
-        transactions.filter {
-            it.categoryId == category.categoryId &&
-                (it.type == TransactionType.EXPENSE || it.type == TransactionType.REFUND)
+        if (category.categoryId == -1L) {
+            transactions.filter { FinanceEngine.isTransferFeeExpense(it) }
+        } else {
+            transactions.filter {
+                it.categoryId == category.categoryId &&
+                    (FinanceEngine.isLivingExpense(it) || it.type == TransactionType.REFUND)
+            }
         }
     }
 
@@ -1622,6 +1751,7 @@ fun CategoryDrilldownSheet(
         contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
+        SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

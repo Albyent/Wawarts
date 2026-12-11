@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -98,6 +99,7 @@ fun SettingsScreen(
     onSelectCurrency: (String, String) -> Unit,
     onEditBudget: () -> Unit,
     onConfigurePayday: () -> Unit,
+    onTogglePaydayChecklist: (Boolean) -> Unit,
     onOpenRecurringBills: () -> Unit,
     onToggleAppLock: (Boolean) -> Unit,
     onToggleRecentsBlur: (Boolean) -> Unit,
@@ -190,90 +192,96 @@ fun SettingsScreen(
                         color = colors.textSecondary
                     )
                     Spacer(Modifier.height(10.dp))
-                    FlowRow(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        AccentPalette.entries.forEach { pal ->
-                            val isDynamic = pal == AccentPalette.DYNAMIC
-                            val isEnabled = !isDynamic || dynamicSupported
-                            val selected = pal == settings.accentPalette && isEnabled
-                            val swatchColor = Color(if (colors.isDark) pal.darkPrimaryHex else pal.lightPrimaryHex)
-                            val dynamicBrush = Brush.linearGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    colors.info,
-                                    colors.positive
-                                )
-                            )
-
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .width(56.dp)
-                                    .alpha(if (isEnabled) 1f else 0.45f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable(enabled = isEnabled) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSelectAccentPalette(pal)
-                                    }
-                                    .padding(vertical = 4.dp, horizontal = 2.dp)
+                        AccentPalette.entries.chunked(3).forEach { rowPalettes ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .then(
-                                            if (isDynamic && dynamicSupported) {
-                                                Modifier.background(dynamicBrush)
-                                            } else if (isDynamic) {
-                                                Modifier
-                                                    .background(colors.surfaceElevated)
-                                                    .border(1.dp, colors.borderStrong, CircleShape)
-                                            } else {
-                                                Modifier.background(swatchColor)
-                                            }
+                                rowPalettes.forEach { pal ->
+                                    val isDynamic = pal == AccentPalette.DYNAMIC
+                                    val isEnabled = !isDynamic || dynamicSupported
+                                    val selected = pal == settings.accentPalette && isEnabled
+                                    val swatchColor = Color(if (colors.isDark) pal.darkPrimaryHex else pal.lightPrimaryHex)
+                                    val dynamicBrush = Brush.linearGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.primary,
+                                            colors.info,
+                                            colors.positive
                                         )
-                                        .then(
-                                            if (selected) Modifier.border(2.dp, colors.textPrimary, CircleShape)
-                                            else Modifier
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    when {
-                                        selected -> {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                tint = if (colors.isDark) Color(0xFF0A0D12) else Color.White,
-                                                modifier = Modifier.size(16.dp)
-                                            )
+                                    )
+
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .alpha(if (isEnabled) 1f else 0.45f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable(enabled = isEnabled) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSelectAccentPalette(pal)
+                                            }
+                                            .padding(vertical = 4.dp, horizontal = 2.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .then(
+                                                    if (isDynamic && dynamicSupported) {
+                                                        Modifier.background(dynamicBrush)
+                                                    } else if (isDynamic) {
+                                                        Modifier
+                                                            .background(colors.surfaceElevated)
+                                                            .border(1.dp, colors.borderStrong, CircleShape)
+                                                    } else {
+                                                        Modifier.background(swatchColor)
+                                                    }
+                                                )
+                                                .then(
+                                                    if (selected) Modifier.border(2.dp, colors.textPrimary, CircleShape)
+                                                    else Modifier
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            when {
+                                                selected -> {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Check,
+                                                        contentDescription = null,
+                                                        tint = if (colors.isDark) Color(0xFF0A0D12) else Color.White,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                                isDynamic -> {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.AutoAwesome,
+                                                        contentDescription = null,
+                                                        tint = if (dynamicSupported) Color.White else colors.textTertiary,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+                                            }
                                         }
-                                        isDynamic -> {
-                                            Icon(
-                                                imageVector = Icons.Rounded.AutoAwesome,
-                                                contentDescription = null,
-                                                tint = if (dynamicSupported) Color.White else colors.textTertiary,
-                                                modifier = Modifier.size(15.dp)
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = pal.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) colors.textPrimary else colors.textTertiary,
+                                            maxLines = 1
+                                        )
+                                        if (isDynamic && !dynamicSupported) {
+                                            Text(
+                                                text = "Android 12+",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                                color = colors.textTertiary,
+                                                maxLines = 1
                                             )
                                         }
                                     }
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = pal.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) colors.textPrimary else colors.textTertiary,
-                                    maxLines = 1
-                                )
-                                if (isDynamic && !dynamicSupported) {
-                                    Text(
-                                        text = "Android 12+",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                        color = colors.textTertiary,
-                                        maxLines = 1
-                                    )
                                 }
                             }
                         }
@@ -346,6 +354,20 @@ fun SettingsScreen(
                         title = "Recurring Bills & Subscriptions",
                         value = if (activeBillCount > 0) "$activeBillCount active" else "Manage",
                         onClick = onOpenRecurringBills
+                    )
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border.copy(alpha = 0.5f)))
+                    Spacer(Modifier.height(6.dp))
+                    SettingsSwitchRow(
+                        icon = Icons.Rounded.Checklist,
+                        tint = colors.accent,
+                        title = "Payday Cycles & Checklist",
+                        subtitle = "Optional — reserve payday obligations & check them off",
+                        checked = settings.paydayChecklistEnabled,
+                        enabled = true,
+                        onCheckedChange = { enabled ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onTogglePaydayChecklist(enabled)
+                        }
                     )
                 }
             }

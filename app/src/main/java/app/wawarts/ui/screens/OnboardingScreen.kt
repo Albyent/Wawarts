@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -111,6 +113,10 @@ fun OnboardingScreen(
         )
     }
     val openingBalances = remember { mutableStateMapOf<String, String>() }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(step) {
+        scrollState.scrollTo(0)
+    }
 
     Column(
         modifier = Modifier
@@ -118,6 +124,7 @@ fun OnboardingScreen(
             .background(colors.canvas)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .padding(horizontal = 22.dp, vertical = 16.dp)
     ) {
         Row(
@@ -169,7 +176,7 @@ fun OnboardingScreen(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
         ) {
             if (step == 0) {
                 Text(
@@ -265,7 +272,7 @@ fun OnboardingScreen(
                         OutlinedTextField(
                             value = stipendDayText,
                             onValueChange = { stipendDayText = it.filter { ch -> ch.isDigit() }.take(2) },
-                            label = { Text("Payday") },
+                            label = { Text("Payday (1–28)") },
                             placeholder = { Text("1-28") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

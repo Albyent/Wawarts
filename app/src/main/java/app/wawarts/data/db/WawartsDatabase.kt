@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RecurringBillEntity::class,
         AppSettingsEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class WawartsDatabase : RoomDatabase() {
@@ -131,6 +131,12 @@ abstract class WawartsDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `app_settings` ADD COLUMN `paydayChecklistEnabled` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var instance: WawartsDatabase? = null
 
@@ -141,7 +147,7 @@ abstract class WawartsDatabase : RoomDatabase() {
                     WawartsDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

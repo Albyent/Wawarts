@@ -477,5 +477,6 @@ data class AppSettings(
     val reminderDaysBefore: Int = 3,
     val reminderHour: Int = 9,
     val lastUsedAccountId: Long? = null,
-    val cycleViewMode: CycleViewMode = CycleViewMode.PAYDAY_CYCLE
+    val cycleViewMode: CycleViewMode = CycleViewMode.PAYDAY_CYCLE,
+    val paydayChecklistEnabled: Boolean = false
 )

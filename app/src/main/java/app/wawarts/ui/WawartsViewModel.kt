@@ -89,9 +89,9 @@ data class WawartsUiState(
         allGroups = emptyList(),
         includedRecurringBills = emptyList()
     ),
-    val statsRange: StatsRange = StatsRange.CURRENT_CYCLE,
+    val statsRange: StatsRange = StatsRange.THIS_MONTH,
     val stats: StatsSnapshot = StatsSnapshot(
-        range = StatsRange.CURRENT_CYCLE,
+        range = StatsRange.THIS_MONTH,
         rangeSubtitle = "",
         totalSpentMinor = 0L,
         totalIncomeMinor = 0L,
@@ -106,7 +106,7 @@ data class WawartsUiState(
 
 class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() {
 
-    private val _statsRange = MutableStateFlow(StatsRange.CURRENT_CYCLE)
+    private val _statsRange = MutableStateFlow(StatsRange.THIS_MONTH)
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
@@ -186,6 +186,21 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
     fun updateCycleViewMode(mode: CycleViewMode) {
         viewModelScope.launch {
             repository.updateSettings { it.copy(cycleViewMode = mode.name) }
+        }
+    }
+
+    fun updatePaydayChecklistEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings {
+                it.copy(
+                    paydayChecklistEnabled = enabled,
+                    cycleViewMode = if (enabled) CycleViewMode.PAYDAY_CYCLE.name else CycleViewMode.CALENDAR_MONTH.name
+                )
+            }
+            if (!enabled && (_statsRange.value == StatsRange.CURRENT_CYCLE || _statsRange.value == StatsRange.PREVIOUS_CYCLE)) {
+                _statsRange.value = StatsRange.THIS_MONTH
+            }
+            _statusMessage.value = if (enabled) "Payday cycles & checklist enabled" else "Payday cycles & checklist turned off"
         }
     }
 
@@ -588,7 +603,9 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
         accountId: Long,
         expectedNextPaydayEpochDay: Long?,
         allocations: List<PaydayAllocationDraft>,
-        note: String = ""
+        note: String = "",
+        recordIncomeTransaction: Boolean = true,
+        startEpochMs: Long = System.currentTimeMillis()
     ) {
         viewModelScope.launch {
             repository.startPaydayCycleWithChecklist(
@@ -597,9 +614,15 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
                 accountId = accountId,
                 expectedNextPaydayEpochDay = expectedNextPaydayEpochDay,
                 allocations = allocations,
-                note = note
+                note = note,
+                recordIncomeTransaction = recordIncomeTransaction,
+                startEpochMs = startEpochMs
             )
-            _statusMessage.value = "Payday cycle started & checklist locked"
+            _statusMessage.value = if (recordIncomeTransaction) {
+                "Payday logged & checklist locked"
+            } else {
+                "Payday cycle & checklist started (wallets unchanged)"
+            }
         }
     }
 
