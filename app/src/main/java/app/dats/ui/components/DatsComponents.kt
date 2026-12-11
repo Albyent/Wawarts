@@ -1,9 +1,15 @@
 package app.dats.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,11 +31,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -46,28 +63,179 @@ import java.text.DecimalFormatSymbols
 import java.util.Locale
 import kotlin.math.abs
 
+/**
+ * In-app miniature vector of the Wawarts Bifold Wallet brand mark.
+ * Automatically adapts its peeking banknote to the user's chosen accent color.
+ */
+@Composable
+fun WawartsBrandMark(
+    modifier: Modifier = Modifier,
+    size: Dp = 30.dp
+) {
+    val colors = DatsThemeTokens.colors
+    val walletBody = if (colors.isDark) Color(0xFF2D3849) else Color(0xFF1E293B)
+    val walletFlap = if (colors.isDark) Color(0xFF212A37) else Color(0xFF0F172A)
+    val claspBg = if (colors.isDark) Color(0xFF141A24) else Color(0xFF090D14)
+    val claspStrap = if (colors.isDark) Color(0xFF404E66) else Color(0xFF334155)
+    val accent = colors.accent
+
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+
+        // Peeking banknote
+        val bill = Path().apply {
+            moveTo(w * 0.24f, h * 0.34f)
+            lineTo(w * 0.77f, h * 0.14f)
+            lineTo(w * 0.85f, h * 0.36f)
+            lineTo(w * 0.24f, h * 0.36f)
+            close()
+        }
+        drawPath(bill, color = accent)
+
+        // Subtle back flap
+        drawRoundRect(
+            color = walletFlap,
+            topLeft = Offset(w * 0.08f, h * 0.25f),
+            size = Size(w * 0.78f, h * 0.25f),
+            cornerRadius = CornerRadius(w * 0.14f, w * 0.14f)
+        )
+
+        // Main rounded bifold body
+        drawRoundRect(
+            color = walletBody,
+            topLeft = Offset(w * 0.08f, h * 0.34f),
+            size = Size(w * 0.84f, h * 0.56f),
+            cornerRadius = CornerRadius(w * 0.18f, w * 0.18f)
+        )
+
+        // Clasp recess
+        drawRoundRect(
+            color = claspBg,
+            topLeft = Offset(w * 0.57f, h * 0.50f),
+            size = Size(w * 0.36f, h * 0.24f),
+            cornerRadius = CornerRadius(w * 0.12f, w * 0.12f)
+        )
+
+        // Raised strap
+        drawRoundRect(
+            color = claspStrap,
+            topLeft = Offset(w * 0.61f, h * 0.535f),
+            size = Size(w * 0.35f, h * 0.17f),
+            cornerRadius = CornerRadius(w * 0.085f, w * 0.085f)
+        )
+
+        // Clasp dot
+        drawCircle(
+            color = Color(0xFFF4F6FA),
+            radius = w * 0.048f,
+            center = Offset(w * 0.71f, h * 0.62f)
+        )
+    }
+}
+
 @Composable
 fun DatsCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     containerColor: Color = DatsThemeTokens.colors.surfaceCard,
     borderColor: Color = DatsThemeTokens.colors.border,
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp = 20.dp,
     padding: PaddingValues = PaddingValues(18.dp),
+    luminousHero: Boolean = false,
+    accentGlowColor: Color = DatsThemeTokens.colors.accent,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val colors = DatsThemeTokens.colors
     val shape = RoundedCornerShape(cornerRadius)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (onClick != null && isPressed) 0.985f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "cardPressScale"
+    )
+
+    val borderBrush = if (luminousHero) {
+        Brush.verticalGradient(
+            colors = listOf(
+                if (colors.isDark) accentGlowColor.copy(alpha = 0.34f) else accentGlowColor.copy(alpha = 0.25f),
+                colors.borderTopGlow.copy(alpha = if (colors.isDark) 0.55f else 0.7f),
+                colors.border
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                if (colors.isDark) colors.borderTopGlow.copy(alpha = 0.5f) else borderColor,
+                borderColor
+            )
+        )
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier),
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick
+                    )
+                } else {
+                    Modifier
+                }
+            ),
         shape = shape,
         color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
+        border = BorderStroke(1.dp, borderBrush),
         tonalElevation = 0.dp,
-        shadowElevation = 0.dp
+        shadowElevation = if (colors.isDark) 0.dp else if (luminousHero) 4.dp else 1.dp
     ) {
-        Column(modifier = Modifier.padding(padding), content = content)
+        Column(
+            modifier = Modifier
+                .then(
+                    if (luminousHero) {
+                        Modifier.drawBehind {
+                            // Subtle ambient radial aura in top-right corner
+                            val auraAlpha = if (colors.isDark) 0.14f else 0.08f
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        accentGlowColor.copy(alpha = auraAlpha),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.88f, size.height * 0.08f),
+                                    radius = size.width * 0.82f
+                                )
+                            )
+                            // Gentle bottom-left counterweight sheen in dark mode
+                            if (colors.isDark) {
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            colors.info.copy(alpha = 0.06f),
+                                            Color.Transparent
+                                        ),
+                                        center = Offset(size.width * 0.1f, size.height * 0.95f),
+                                        radius = size.width * 0.65f
+                                    )
+                                )
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(padding),
+            content = content
+        )
     }
 }
 
@@ -78,7 +246,7 @@ fun HeroAmountText(
     hide: Boolean,
     modifier: Modifier = Modifier,
     color: Color = DatsThemeTokens.colors.textPrimary,
-    mainSize: TextUnit = 34.sp,
+    mainSize: TextUnit = 38.sp,
     showPlus: Boolean = false
 ) {
     val colors = DatsThemeTokens.colors
@@ -110,17 +278,17 @@ fun HeroAmountText(
 
     val annotated = buildAnnotatedString {
         if (sign.isNotEmpty()) {
-            withStyle(SpanStyle(color = color, fontWeight = FontWeight.Medium, fontSize = mainSize * 0.72f)) {
+            withStyle(SpanStyle(color = color, fontWeight = FontWeight.Medium, fontSize = mainSize * 0.68f)) {
                 append(sign)
             }
         }
-        withStyle(SpanStyle(color = colors.textSecondary, fontWeight = FontWeight.Medium, fontSize = mainSize * 0.62f)) {
+        withStyle(SpanStyle(color = colors.textSecondary, fontWeight = FontWeight.Medium, fontSize = mainSize * 0.56f)) {
             append(symbol)
         }
-        withStyle(SpanStyle(color = color, fontWeight = FontWeight.SemiBold, fontSize = mainSize)) {
+        withStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold, fontSize = mainSize)) {
             append(wholeFmt)
         }
-        withStyle(SpanStyle(color = colors.textSecondary, fontWeight = FontWeight.Normal, fontSize = mainSize * 0.56f)) {
+        withStyle(SpanStyle(color = colors.textTertiary, fontWeight = FontWeight.Medium, fontSize = mainSize * 0.50f)) {
             append(centsFmt)
         }
     }
@@ -129,7 +297,7 @@ fun HeroAmountText(
         text = annotated,
         style = MaterialTheme.typography.displayLarge.copy(
             fontSize = mainSize,
-            lineHeight = mainSize * 1.15f,
+            lineHeight = mainSize * 1.1f,
             fontFeatureSettings = "tnum"
         ),
         maxLines = 1,
@@ -178,13 +346,14 @@ fun SegmentedPillBar(
     modifier: Modifier = Modifier
 ) {
     val colors = DatsThemeTokens.colors
+    val haptics = LocalHapticFeedback.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(15.dp))
             .background(colors.surfaceElevated)
-            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
-            .padding(3.dp),
+            .border(1.dp, colors.border, RoundedCornerShape(15.dp))
+            .padding(3.5.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         options.forEachIndexed { idx, label ->
@@ -192,13 +361,16 @@ fun SegmentedPillBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(11.dp))
+                    .clip(RoundedCornerShape(11.5.dp))
                     .background(if (selected) colors.surfaceCard else Color.Transparent)
                     .then(
-                        if (selected) Modifier.border(1.dp, colors.borderStrong, RoundedCornerShape(11.dp))
+                        if (selected) Modifier.border(1.dp, colors.borderStrong, RoundedCornerShape(11.5.dp))
                         else Modifier
                     )
-                    .clickable { onSelect(idx) }
+                    .clickable {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect(idx)
+                    }
                     .padding(vertical = 9.dp, horizontal = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -233,7 +405,7 @@ fun SectionHeader(
             text = title,
             style = MaterialTheme.typography.titleSmall.copy(
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.2.sp
+                letterSpacing = 0.1.sp
             ),
             color = colors.textSecondary
         )
@@ -263,7 +435,8 @@ fun IconBadge(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(tint.copy(alpha = 0.14f)),
+            .background(tint.copy(alpha = 0.14f))
+            .border(1.dp, tint.copy(alpha = 0.18f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -283,9 +456,10 @@ fun StatusPill(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(tint.copy(alpha = 0.14f))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(tint.copy(alpha = 0.13f))
+            .border(1.dp, tint.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Text(
             text = text,
@@ -306,12 +480,12 @@ fun EmptyStateCard(
     modifier: Modifier = Modifier
 ) {
     val colors = DatsThemeTokens.colors
-    DatsCard(modifier = modifier, padding = PaddingValues(24.dp)) {
+    DatsCard(modifier = modifier, padding = PaddingValues(26.dp)) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            IconBadge(icon = icon, tint = colors.accent, size = 48.dp, iconSize = 24.dp)
+            IconBadge(icon = icon, tint = colors.accent, size = 50.dp, iconSize = 24.dp)
             Spacer(Modifier.height(14.dp))
             Text(
                 text = title,
@@ -325,15 +499,15 @@ fun EmptyStateCard(
                 color = colors.textSecondary
             )
             if (actionLabel != null && onAction != null) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(18.dp))
                 Button(
                     onClick = onAction,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
                         contentColor = colors.accentOn
                     ),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 11.dp)
                 ) {
                     Text(actionLabel, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
                 }

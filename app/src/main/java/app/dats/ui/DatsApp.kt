@@ -4,9 +4,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,24 +20,22 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Handshake
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,9 +48,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -112,7 +114,6 @@ fun DatsApp(viewModel: DatsViewModel) {
         }
     }
 
-    // SAF Launchers for Backup & CSV
     val exportJsonLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -194,7 +195,6 @@ fun DatsApp(viewModel: DatsViewModel) {
         var currentTab by remember { mutableStateOf(DatsTab.HOME) }
         var showSettings by remember { mutableStateOf(false) }
 
-        // Sheet states
         var txSheetOpen by remember { mutableStateOf(false) }
         var txInitialType by remember { mutableStateOf(TransactionType.EXPENSE) }
         var txEditing by remember { mutableStateOf<TransactionItem?>(null) }
@@ -253,57 +253,19 @@ fun DatsApp(viewModel: DatsViewModel) {
                 }
             )
         } else {
-            Scaffold(
-                containerColor = colors.canvas,
-                snackbarHost = {
-                    SnackbarHost(snackbarHostState) { data ->
-                        Snackbar(
-                            snackbarData = data,
-                            containerColor = colors.surfaceElevated,
-                            contentColor = colors.textPrimary,
-                            actionColor = colors.accent,
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                    }
-                },
-                floatingActionButton = {
-                    if (currentTab == DatsTab.HOME || currentTab == DatsTab.ACTIVITY) {
-                        FloatingActionButton(
-                            onClick = {
-                                txEditing = null
-                                txInitialType = TransactionType.EXPENSE
-                                txPresetFrom = null
-                                txPresetTo = null
-                                txSheetOpen = true
-                            },
-                            shape = CircleShape,
-                            containerColor = colors.accent,
-                            contentColor = colors.accentOn,
-                            elevation = FloatingActionButtonDefaults.elevation(
-                                defaultElevation = 2.dp,
-                                pressedElevation = 4.dp
-                            )
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Add transaction")
-                        }
-                    }
-                },
-                bottomBar = {
-                    DatsBottomNavBar(
-                        current = currentTab,
-                        onSelect = { currentTab = it }
-                    )
-                }
-            ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.canvas)
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(bottom = innerPadding.calculateBottomPadding())
                         .statusBarsPadding()
                 ) {
                     Crossfade(
                         targetState = currentTab,
-                        animationSpec = tween(180),
+                        animationSpec = tween(190),
                         label = "tabCrossfade"
                     ) { tab ->
                         when (tab) {
@@ -402,6 +364,77 @@ fun DatsApp(viewModel: DatsViewModel) {
                         }
                     }
                 }
+
+                // Soft bottom fade gradient behind the floating pill dock
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(112.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    colors.canvas.copy(alpha = 0.85f),
+                                    colors.canvas
+                                )
+                            )
+                        )
+                )
+
+                // Floating Snackbar above dock
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 90.dp, start = 20.dp, end = 20.dp)
+                ) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        containerColor = colors.surfaceElevated,
+                        contentColor = colors.textPrimary,
+                        actionColor = colors.accent,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                }
+
+                // Floating Quick-Add FAB cleanly perched above the floating pill dock
+                if (currentTab == DatsTab.HOME || currentTab == DatsTab.ACTIVITY) {
+                    FloatingActionButton(
+                        onClick = {
+                            txEditing = null
+                            txInitialType = TransactionType.EXPENSE
+                            txPresetFrom = null
+                            txPresetTo = null
+                            txSheetOpen = true
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        containerColor = colors.accent,
+                        contentColor = colors.accentOn,
+                        elevation = FloatingActionButtonDefaults.elevation(
+                            defaultElevation = 4.dp,
+                            pressedElevation = 6.dp
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(end = 20.dp, bottom = 90.dp)
+                            .size(54.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Add transaction", modifier = Modifier.size(24.dp))
+                    }
+                }
+
+                // Floating Capsule Navigation Bar
+                FloatingCapsuleNavBar(
+                    current = currentTab,
+                    onSelect = { currentTab = it },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                )
             }
         }
 
@@ -533,54 +566,59 @@ fun DatsApp(viewModel: DatsViewModel) {
 }
 
 @Composable
-private fun DatsBottomNavBar(
+private fun FloatingCapsuleNavBar(
     current: DatsTab,
-    onSelect: (DatsTab) -> Unit
+    onSelect: (DatsTab) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = DatsThemeTokens.colors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.surfaceCard)
-            .navigationBarsPadding()
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(colors.border)
+    val haptics = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(26.dp)
+    val borderBrush = Brush.verticalGradient(
+        colors = listOf(
+            if (colors.isDark) colors.borderTopGlow else colors.borderStrong,
+            colors.border
         )
+    )
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = colors.surfaceGlass,
+        border = BorderStroke(1.dp, borderBrush),
+        shadowElevation = if (colors.isDark) 10.dp else 8.dp
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
             DatsTab.entries.forEach { tab ->
                 val selected = tab == current
+                val interaction = remember { MutableInteractionSource() }
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelect(tab) }
-                        .padding(vertical = 6.dp),
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (selected) colors.accentSoft else Color.Transparent)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null
+                        ) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(tab)
+                        }
+                        .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) colors.accentSoft else Color.Transparent)
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = if (selected) colors.accent else colors.textTertiary,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = tab.label,
+                        tint = if (selected) colors.accent else colors.textTertiary,
+                        modifier = Modifier.size(20.dp)
+                    )
                     Spacer(Modifier.height(3.dp))
                     Text(
                         text = tab.label,
@@ -588,7 +626,7 @@ private fun DatsBottomNavBar(
                             fontSize = 10.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                         ),
-                        color = if (selected) colors.textPrimary else colors.textTertiary,
+                        color = if (selected) colors.accent else colors.textTertiary,
                         maxLines = 1
                     )
                 }

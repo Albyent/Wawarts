@@ -4,11 +4,30 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimalist geometric 'W' monogram with mint emerald accent chevron -->
-    <path
-        android:fillColor="#F3F5F8"
-        android:pathData="M27,34 L36.5,34 L43.5,63 L50.2,40 L57.8,40 L64.5,63 L71.5,34 L81,34 L69.5,75 L60.5,75 L54,53 L47.5,75 L38.5,75 Z" />
+    <!-- Peeking mint-emerald banknote/card -->
     <path
         android:fillColor="#2DD4A8"
-        android:pathData="M48,79 L60,79 C61.7,79 63,80.3 63,82 C63,83.7 61.7,85 60,85 L48,85 C46.3,85 45,83.7 45,82 C45,80.3 46.3,79 48,79 Z" />
+        android:pathData="M37,39 L69.5,28.5 C72,27.7 74.6,29.1 75.4,31.6 L78,40 L37,40 Z" />
+    <!-- Subtle inner top flap rim -->
+    <path
+        android:fillColor="#222B38"
+        android:strokeColor="#3A465A"
+        android:strokeWidth="1.4"
+        android:pathData="M34,35 L71,35 C74.3,35 77,37.7 77,41 L77,48 L28,48 L28,41 C28,37.7 30.7,35 34,35 Z" />
+    <!-- Main rounded bifold wallet body -->
+    <path
+        android:fillColor="#2E3849"
+        android:pathData="M28,41 L73,41 C76.9,41 80,44.1 80,48 L80,69 C80,73.4 76.4,77 72,77 L36,77 C31.6,77 28,73.4 28,69 Z" />
+    <!-- Recessed clasp slot -->
+    <path
+        android:fillColor="#161C26"
+        android:pathData="M67,52 L80,52 L80,67 L67,67 C62.9,67 59.5,63.6 59.5,59.5 C59.5,55.4 62.9,52 67,52 Z" />
+    <!-- Raised clasp strap -->
+    <path
+        android:fillColor="#3D4B61"
+        android:pathData="M66.5,54.5 L81.5,54.5 C82.9,54.5 84,55.6 84,57 L84,62 C84,63.4 82.9,64.5 81.5,64.5 L66.5,64.5 C63.7,64.5 61.5,62.3 61.5,59.5 C61.5,56.7 63.7,54.5 66.5,54.5 Z" />
+    <!-- Crisp clasp button dot -->
+    <path
+        android:fillColor="#F3F5F8"
+        android:pathData="M68,56.5 A3,3 0 1,0 68,62.5 A3,3 0 1,0 68,56.5 Z" />
 </vector>

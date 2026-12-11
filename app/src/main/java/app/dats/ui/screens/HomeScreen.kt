@@ -1,5 +1,6 @@
 package app.dats.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,20 +32,24 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dats.domain.AccountType
+import app.dats.domain.AccountWithBalance
 import app.dats.domain.CategorySpendSummary
 import app.dats.domain.DateFormatters
 import app.dats.domain.MoneyFormatter
@@ -58,6 +64,7 @@ import app.dats.ui.components.IconBadge
 import app.dats.ui.components.SectionHeader
 import app.dats.ui.components.StatusPill
 import app.dats.ui.components.TabularMoneyText
+import app.dats.ui.components.WawartsBrandMark
 import app.dats.ui.theme.DatsThemeTokens
 import java.time.Instant
 import java.time.LocalDate
@@ -80,62 +87,72 @@ fun HomeScreen(
     onEditTransaction: (TransactionItem) -> Unit
 ) {
     val colors = DatsThemeTokens.colors
+    val haptics = LocalHapticFeedback.current
     val ov = state.overview
     val sym = state.settings.currencySymbol
     val hide = state.settings.hideBalances
     val monthLabel = LocalDate.now().format(DateTimeFormatter.ofPattern("MMMM yyyy"))
-    val savingsCount = state.accounts.count { !it.isArchived && it.type == AccountType.SAVINGS }
+    val activeAccounts = state.accounts.filter { !it.isArchived }
+    val savingsCount = activeAccounts.count { it.type == AccountType.SAVINGS }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(top = 12.dp, bottom = 156.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Minimal Top Header
+        // Editorial Top Header with Brand Mark
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "Wawarts",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.textPrimary
-                    )
-                    Text(
-                        text = monthLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    WawartsBrandMark(size = 32.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Wawarts",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = monthLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textTertiary
+                        )
+                    }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconButton(onClick = onToggleHideBalances) {
-                        Icon(
-                            imageVector = if (hide) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = if (hide) "Show balances" else "Hide balances",
-                            tint = colors.textSecondary
-                        )
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Settings",
-                            tint = colors.textSecondary
-                        )
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HeaderIconCircle(
+                        icon = if (hide) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        contentDescription = if (hide) "Show balances" else "Hide balances",
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleHideBalances()
+                        }
+                    )
+                    HeaderIconCircle(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        onClick = onOpenSettings
+                    )
                 }
             }
         }
 
-        // Hero Spendable Balance & Monthly Spending Card
+        // Luminous Hero Spendable Card
         item {
             DatsCard(
+                modifier = Modifier.padding(horizontal = 20.dp),
                 onClick = onEditBudget,
-                padding = PaddingValues(20.dp)
+                luminousHero = true,
+                cornerRadius = 24.dp,
+                padding = PaddingValues(22.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -145,7 +162,7 @@ fun HomeScreen(
                     Text(
                         text = if (ov.monthlyBudgetMinor > 0L) "LEFT TO SPEND" else "SPENDABLE CASH",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 1.1.sp,
+                            letterSpacing = 1.2.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
                         color = colors.textSecondary
@@ -156,28 +173,27 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
 
                 HeroAmountText(
                     amountMinor = ov.leftToSpendMinor,
                     symbol = sym,
                     hide = hide,
-                    mainSize = 36.sp
+                    mainSize = 38.sp
                 )
 
                 Spacer(Modifier.height(6.dp))
 
                 Text(
                     text = if (ov.leftToSpendMinor > 0L) {
-                        "${MoneyFormatter.format(ov.dailySafeSpendMinor, sym, hide, false)}/day · ${ov.daysLeftInMonth}d left in month"
+                        "${MoneyFormatter.format(ov.dailySafeSpendMinor, sym, hide, false)}/day safe · ${ov.daysLeftInMonth}d left"
                     } else {
-                        "${ov.daysLeftInMonth}d left in month · Add wallets or income to track cash"
+                        "${ov.daysLeftInMonth}d left in month · Log income or wallet balance"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
 
-                // Sleek spending progress bar
                 val denominator = when {
                     ov.monthlyBudgetMinor > 0L -> ov.monthlyBudgetMinor
                     ov.spendableCashMinor + ov.monthlySpentMinor > 0L -> ov.spendableCashMinor + ov.monthlySpentMinor
@@ -190,30 +206,38 @@ fun HomeScreen(
                     else -> colors.accent
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(18.dp))
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(999.dp))
                         .background(colors.surfaceElevated)
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(spentRatio)
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(barTint)
+                            .fillMaxWidth(spentRatio.coerceAtLeast(if (ov.monthlySpentMinor > 0L) 0.04f else 0f))
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(barTint.copy(alpha = 0.75f), barTint)
+                                )
+                            )
                     )
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(18.dp))
 
-                // Bottom 2-column strip inside Hero Card
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.surfaceElevated.copy(alpha = if (colors.isDark) 0.55f else 0.75f))
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -234,8 +258,8 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .width(1.dp)
-                            .height(32.dp)
-                            .background(colors.border)
+                            .height(28.dp)
+                            .background(colors.borderStrong.copy(alpha = 0.7f))
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -257,50 +281,74 @@ fun HomeScreen(
             }
         }
 
-        // Quick Actions Pill Bar
+        // Airy Revolut/Wise-style Circular Quick Actions (De-boxed!)
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                QuickActionPill(
+                AiryQuickAction(
                     icon = Icons.Rounded.ArrowUpward,
                     label = "Expense",
                     tint = colors.negative,
-                    onClick = { onQuickAddTransaction(TransactionType.EXPENSE) },
-                    modifier = Modifier.weight(1f)
+                    onClick = { onQuickAddTransaction(TransactionType.EXPENSE) }
                 )
-                Spacer(Modifier.width(8.dp))
-                QuickActionPill(
+                AiryQuickAction(
                     icon = Icons.Rounded.ArrowDownward,
                     label = "Income",
                     tint = colors.positive,
-                    onClick = { onQuickAddTransaction(TransactionType.INCOME) },
-                    modifier = Modifier.weight(1f)
+                    onClick = { onQuickAddTransaction(TransactionType.INCOME) }
                 )
-                Spacer(Modifier.width(8.dp))
-                QuickActionPill(
+                AiryQuickAction(
                     icon = Icons.Rounded.SwapHoriz,
                     label = "Transfer",
                     tint = colors.info,
-                    onClick = { onQuickAddTransaction(TransactionType.TRANSFER) },
-                    modifier = Modifier.weight(1f)
+                    onClick = { onQuickAddTransaction(TransactionType.TRANSFER) }
                 )
-                Spacer(Modifier.width(8.dp))
-                QuickActionPill(
+                AiryQuickAction(
                     icon = Icons.Rounded.Handshake,
                     label = "Loan",
                     tint = colors.warning,
-                    onClick = onQuickAddLoan,
-                    modifier = Modifier.weight(1f)
+                    onClick = onQuickAddLoan
                 )
             }
         }
 
-        // Bento Summary Row: Savings Pockets & Loans/Stipend
+        // Horizontal Swipeable Wallets & GoTyme Savings Peek Strip
+        if (activeAccounts.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeader(
+                        title = "Wallets & Savings",
+                        actionLabel = "Manage",
+                        onActionClick = onOpenWallets,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(activeAccounts, key = { it.id }) { acc ->
+                            MiniWalletCard(
+                                account = acc,
+                                symbol = sym,
+                                hide = hide,
+                                onClick = onOpenWallets
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bento Summary Row: Savings Pockets & Loans
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 DatsCard(
@@ -312,22 +360,23 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        IconBadge(icon = Icons.Rounded.Savings, tint = colors.info, size = 30.dp, iconSize = 16.dp)
+                        IconBadge(icon = Icons.Rounded.Savings, tint = colors.info, size = 32.dp, iconSize = 16.dp)
                         Text(
                             text = "Savings",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.textSecondary
                         )
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(14.dp))
                     TabularMoneyText(
                         amountMinor = ov.totalSavingsMinor,
                         symbol = sym,
                         hide = hide,
-                        fontSize = 18.sp,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
                         showDecimalsIfZero = false
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = if (savingsCount > 0) "$savingsCount pocket${if (savingsCount == 1) "" else "s"}" else "Add savings",
                         style = MaterialTheme.typography.labelSmall,
@@ -348,7 +397,7 @@ fun HomeScreen(
                         IconBadge(
                             icon = Icons.Rounded.Handshake,
                             tint = if (ov.totalOwedMinor > 0L) colors.negative else colors.positive,
-                            size = 30.dp,
+                            size = 32.dp,
                             iconSize = 16.dp
                         )
                         Text(
@@ -357,16 +406,17 @@ fun HomeScreen(
                             color = colors.textSecondary
                         )
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(14.dp))
                     TabularMoneyText(
                         amountMinor = ov.totalOwedMinor,
                         symbol = sym,
                         hide = hide,
                         color = if (ov.totalOwedMinor > 0L) colors.negative else colors.textPrimary,
-                        fontSize = 18.sp,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
                         showDecimalsIfZero = false
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = when {
                             ov.overdueLoanCount > 0 -> "${ov.overdueLoanCount} overdue · Plan"
@@ -382,14 +432,16 @@ fun HomeScreen(
             }
         }
 
-        // Stipend Set-Aside Banner (shown when user has open loans to pay from stipend)
+        // Next Payday Set-Aside Banner
         if (state.stipendPlan.totalPlannedLoansMinor > 0L) {
             item {
                 val plan = state.stipendPlan
+                val count = plan.allGroups.count { it.plannedPayoffMinor > 0 }
                 DatsCard(
+                    modifier = Modifier.padding(horizontal = 20.dp),
                     onClick = onOpenLoans,
-                    containerColor = colors.surfaceCard,
-                    borderColor = colors.accent.copy(alpha = 0.35f),
+                    luminousHero = true,
+                    accentGlowColor = if (plan.shortfallMinor > 0L) colors.negative else colors.accent,
                     padding = PaddingValues(16.dp)
                 ) {
                     Row(
@@ -400,12 +452,15 @@ fun HomeScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "NEXT PAYDAY SET-ASIDE",
-                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    letterSpacing = 0.9.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
                                 color = colors.accent
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "${MoneyFormatter.format(plan.totalPlannedLoansMinor, sym, hide, false)} across ${plan.allGroups.count { it.plannedPayoffMinor > 0 }} platform/person${if (plan.allGroups.count { it.plannedPayoffMinor > 0 } == 1) "" else "s"}",
+                                text = "${MoneyFormatter.format(plan.totalPlannedLoansMinor, sym, hide, false)} across $count platform/person${if (count == 1) "" else "s"}",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = colors.textPrimary
                             )
@@ -422,7 +477,8 @@ fun HomeScreen(
                                     symbol = sym,
                                     hide = hide,
                                     color = if (plan.shortfallMinor > 0L) colors.negative else colors.positive,
-                                    fontSize = 14.sp,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
                                     showDecimalsIfZero = false
                                 )
                             }
@@ -438,11 +494,15 @@ fun HomeScreen(
                 SectionHeader(
                     title = "Top Spending",
                     actionLabel = "All stats",
-                    onActionClick = onOpenStats
+                    onActionClick = onOpenStats,
+                    modifier = Modifier.padding(horizontal = 20.dp)
                 )
             }
             item {
-                DatsCard(padding = PaddingValues(vertical = 8.dp, horizontal = 16.dp)) {
+                DatsCard(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    padding = PaddingValues(vertical = 8.dp, horizontal = 16.dp)
+                ) {
                     ov.topCategories.forEachIndexed { idx, cat ->
                         Row(
                             modifier = Modifier
@@ -455,7 +515,7 @@ fun HomeScreen(
                             IconBadge(
                                 icon = DatsIcons.byKey(cat.iconKey),
                                 tint = Color(cat.colorHex),
-                                size = 36.dp,
+                                size = 38.dp,
                                 iconSize = 18.dp
                             )
                             Spacer(Modifier.width(12.dp))
@@ -466,7 +526,7 @@ fun HomeScreen(
                                 ) {
                                     Text(
                                         text = cat.name,
-                                        style = MaterialTheme.typography.titleSmall,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = colors.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -479,20 +539,20 @@ fun HomeScreen(
                                         showDecimalsIfZero = false
                                     )
                                 }
-                                Spacer(Modifier.height(6.dp))
+                                Spacer(Modifier.height(7.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(4.dp)
-                                            .clip(RoundedCornerShape(2.dp))
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(999.dp))
                                             .background(colors.surfaceElevated)
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .fillMaxWidth(cat.shareFraction.coerceIn(0.03f, 1f))
-                                                .height(4.dp)
-                                                .clip(RoundedCornerShape(2.dp))
+                                                .fillMaxWidth(cat.shareFraction.coerceIn(0.04f, 1f))
+                                                .height(5.dp)
+                                                .clip(RoundedCornerShape(999.dp))
                                                 .background(Color(cat.colorHex))
                                         )
                                     }
@@ -523,7 +583,8 @@ fun HomeScreen(
             SectionHeader(
                 title = "Recent Activity",
                 actionLabel = if (ov.recentTransactions.isNotEmpty()) "See all" else null,
-                onActionClick = onOpenActivity
+                onActionClick = onOpenActivity,
+                modifier = Modifier.padding(horizontal = 20.dp)
             )
         }
 
@@ -534,12 +595,16 @@ fun HomeScreen(
                     title = "No transactions yet",
                     subtitle = "Log your first expense, income, or wallet transfer to see live spending stats.",
                     actionLabel = "Log Expense",
-                    onAction = { onQuickAddTransaction(TransactionType.EXPENSE) }
+                    onAction = { onQuickAddTransaction(TransactionType.EXPENSE) },
+                    modifier = Modifier.padding(horizontal = 20.dp)
                 )
             }
         } else {
             item {
-                DatsCard(padding = PaddingValues(vertical = 6.dp, horizontal = 14.dp)) {
+                DatsCard(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    padding = PaddingValues(vertical = 6.dp, horizontal = 14.dp)
+                ) {
                     ov.recentTransactions.take(6).forEachIndexed { idx, tx ->
                         TransactionRow(
                             tx = tx,
@@ -563,44 +628,145 @@ fun HomeScreen(
 }
 
 @Composable
-private fun QuickActionPill(
+private fun HeaderIconCircle(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    val colors = DatsThemeTokens.colors
+    Surface(
+        shape = CircleShape,
+        color = colors.surfaceCard,
+        border = BorderStroke(1.dp, colors.border),
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = colors.textSecondary,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AiryQuickAction(
     icon: ImageVector,
     label: String,
     tint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onClick: () -> Unit
 ) {
     val colors = DatsThemeTokens.colors
+    val haptics = LocalHapticFeedback.current
     Column(
-        modifier = modifier
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(colors.surfaceCard)
-            .border(1.dp, colors.border, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .clickable {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 6.dp, vertical = 4.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(52.dp)
                 .clip(CircleShape)
-                .background(tint.copy(alpha = 0.14f)),
+                .background(tint.copy(alpha = if (colors.isDark) 0.14f else 0.12f))
+                .border(1.dp, tint.copy(alpha = if (colors.isDark) 0.24f else 0.20f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(7.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.textPrimary,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+            color = colors.textSecondary,
             maxLines = 1
         )
+    }
+}
+
+@Composable
+private fun MiniWalletCard(
+    account: AccountWithBalance,
+    symbol: String,
+    hide: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = DatsThemeTokens.colors
+    val tint = Color(account.colorHex)
+    val shape = RoundedCornerShape(18.dp)
+    Surface(
+        modifier = Modifier
+            .width(150.dp)
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = colors.surfaceCard,
+        border = BorderStroke(
+            1.dp,
+            Brush.verticalGradient(
+                listOf(tint.copy(alpha = 0.35f), colors.border)
+            )
+        ),
+        shadowElevation = if (colors.isDark) 0.dp else 1.dp
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(tint.copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = DatsIcons.forAccountType(account.type),
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                Text(
+                    text = if (account.type == AccountType.SAVINGS) "Savings" else account.type.label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = colors.textTertiary
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = account.name,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            TabularMoneyText(
+                amountMinor = account.currentBalanceMinor,
+                symbol = symbol,
+                hide = hide,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                showDecimalsIfZero = false
+            )
+        }
     }
 }
 
@@ -656,7 +822,7 @@ fun TransactionRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

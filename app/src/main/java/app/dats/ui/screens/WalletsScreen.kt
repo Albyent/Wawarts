@@ -77,7 +77,7 @@ fun WalletsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 128.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -116,7 +116,12 @@ fun WalletsScreen(
 
         // Net Worth + Liquid vs Savings Hero Card
         item {
-            DatsCard(padding = PaddingValues(20.dp)) {
+            DatsCard(
+                luminousHero = true,
+                accentGlowColor = colors.info,
+                cornerRadius = 24.dp,
+                padding = PaddingValues(22.dp)
+            ) {
                 Text(
                     text = "TOTAL NET WORTH",
                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),

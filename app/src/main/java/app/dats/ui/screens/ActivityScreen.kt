@@ -89,7 +89,7 @@ fun ActivityScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 156.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {

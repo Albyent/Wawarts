@@ -14,12 +14,21 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import app.dats.R
 import app.dats.domain.AccentPalette
 import app.dats.domain.ThemeMode
+
+val PlusJakartaSans = FontFamily(
+    Font(R.font.plus_jakarta_sans_regular, FontWeight.Normal),
+    Font(R.font.plus_jakarta_sans_medium, FontWeight.Medium),
+    Font(R.font.plus_jakarta_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.plus_jakarta_sans_bold, FontWeight.Bold)
+)
 
 @Immutable
 data class DatsColors(
@@ -27,7 +36,9 @@ data class DatsColors(
     val canvas: Color,
     val surfaceCard: Color,
     val surfaceElevated: Color,
+    val surfaceGlass: Color,
     val border: Color,
+    val borderTopGlow: Color,
     val borderStrong: Color,
     val textPrimary: Color,
     val textSecondary: Color,
@@ -52,21 +63,23 @@ val LocalDatsColors = staticCompositionLocalOf {
 private fun buildDatsColors(isDark: Boolean, palette: AccentPalette): DatsColors {
     val accent = Color(if (isDark) palette.darkPrimaryHex else palette.lightPrimaryHex)
     val accentOn = if (isDark) {
-        if (palette == AccentPalette.INDIGO) Color(0xFF0A0D14) else Color(0xFF061310)
+        if (palette == AccentPalette.INDIGO) Color(0xFF090C14) else Color(0xFF05130F)
     } else {
         Color.White
     }
     return if (isDark) {
         DatsColors(
             isDark = true,
-            canvas = Color(0xFF090B0E),
-            surfaceCard = Color(0xFF11151B),
-            surfaceElevated = Color(0xFF181E27),
-            border = Color(0xFF1F2631),
-            borderStrong = Color(0xFF2D3746),
-            textPrimary = Color(0xFFF3F5F8),
-            textSecondary = Color(0xFF8E99A8),
-            textTertiary = Color(0xFF5D6878),
+            canvas = Color(0xFF080A0E),
+            surfaceCard = Color(0xFF10141B),
+            surfaceElevated = Color(0xFF171D27),
+            surfaceGlass = Color(0xEB131822),
+            border = Color(0xFF1D2430),
+            borderTopGlow = Color(0xFF2D3849),
+            borderStrong = Color(0xFF2E394B),
+            textPrimary = Color(0xFFF4F6FA),
+            textSecondary = Color(0xFF909CAD),
+            textTertiary = Color(0xFF5D687B),
             accent = accent,
             accentOn = accentOn,
             accentSoft = accent.copy(alpha = 0.14f),
@@ -82,14 +95,16 @@ private fun buildDatsColors(isDark: Boolean, palette: AccentPalette): DatsColors
     } else {
         DatsColors(
             isDark = false,
-            canvas = Color(0xFFF6F7F9),
+            canvas = Color(0xFFF5F7FA),
             surfaceCard = Color(0xFFFFFFFF),
-            surfaceElevated = Color(0xFFEEF1F6),
-            border = Color(0xFFE4E8EF),
-            borderStrong = Color(0xFFCBD4E1),
-            textPrimary = Color(0xFF0F172A),
-            textSecondary = Color(0xFF526075),
-            textTertiary = Color(0xFF8A96A8),
+            surfaceElevated = Color(0xFFEDF1F7),
+            surfaceGlass = Color(0xF2FFFFFF),
+            border = Color(0xFFE3E8F0),
+            borderTopGlow = Color(0xFFFFFFFF),
+            borderStrong = Color(0xFFCBD5E1),
+            textPrimary = Color(0xFF0B1220),
+            textSecondary = Color(0xFF516075),
+            textTertiary = Color(0xFF8896AA),
             accent = accent,
             accentOn = accentOn,
             accentSoft = accent.copy(alpha = 0.12f),
@@ -107,78 +122,79 @@ private fun buildDatsColors(isDark: Boolean, palette: AccentPalette): DatsColors
 
 private val DatsTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 36.sp,
+        fontFamily = PlusJakartaSans,
+        fontWeight = FontWeight.Bold,
+        fontSize = 38.sp,
         lineHeight = 42.sp,
-        letterSpacing = (-1.0).sp,
+        letterSpacing = (-1.4).sp,
         fontFeatureSettings = "tnum"
     ),
     displaySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = PlusJakartaSans,
+        fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
-        letterSpacing = (-0.6).sp,
+        letterSpacing = (-0.8).sp,
         fontFeatureSettings = "tnum"
     ),
     headlineMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = (-0.3).sp
+        fontFamily = PlusJakartaSans,
+        fontWeight = FontWeight.Bold,
+        fontSize = 23.sp,
+        lineHeight = 29.sp,
+        letterSpacing = (-0.5).sp
     ),
     headlineSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = PlusJakartaSans,
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
         lineHeight = 24.sp,
-        letterSpacing = (-0.2).sp
+        letterSpacing = (-0.3).sp
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
+        fontFamily = PlusJakartaSans,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
-        lineHeight = 20.sp
+        lineHeight = 20.sp,
+        letterSpacing = (-0.15).sp
     ),
     titleSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = PlusJakartaSans,
         fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
+        fontSize = 13.5.sp,
         lineHeight = 18.sp
     ),
     bodyLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = PlusJakartaSans,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
-        lineHeight = 21.sp
+        lineHeight = 22.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = PlusJakartaSans,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 18.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = PlusJakartaSans,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
+        fontFamily = PlusJakartaSans,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.1.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = PlusJakartaSans,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.4.sp
+        letterSpacing = 0.35.sp
     )
 )
 

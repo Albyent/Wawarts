@@ -99,7 +99,7 @@ fun LoansScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 128.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -150,7 +150,11 @@ fun LoansScreen(
             // TAB 0: STIPEND PAYOFF PLANNER
             0 -> {
                 item {
-                    DatsCard(padding = PaddingValues(20.dp)) {
+                    DatsCard(
+                        luminousHero = true,
+                        cornerRadius = 24.dp,
+                        padding = PaddingValues(22.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,

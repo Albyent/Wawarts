@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -33,10 +34,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,7 +56,8 @@ import kotlin.math.hypot
 import kotlin.math.max
 
 /**
- * Sleek animated interactive bar chart for spending (and optional income comparison).
+ * Upgraded interactive bar chart with vertical gradient fills, dashed guides,
+ * floating pill inspection readout, and subtle haptic feedback.
  */
 @Composable
 fun SpendingBarChart(
@@ -62,12 +68,13 @@ fun SpendingBarChart(
     modifier: Modifier = Modifier
 ) {
     val colors = DatsThemeTokens.colors
+    val haptics = LocalHapticFeedback.current
     var selectedIndex by remember(points) { mutableStateOf<Int?>(null) }
     var animateTrigger by remember(points) { mutableStateOf(false) }
     LaunchedEffect(points) { animateTrigger = true }
     val progress by animateFloatAsState(
         targetValue = if (animateTrigger) 1f else 0f,
-        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing),
         label = "barProgress"
     )
 
@@ -78,35 +85,42 @@ fun SpendingBarChart(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Tooltip header showing selected bar or max scale
         val activePoint = selectedIndex?.let { points.getOrNull(it) }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(22.dp),
+                .height(28.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (activePoint != null) {
                 Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(colors.surfaceElevated)
+                        .border(1.dp, colors.borderStrong, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = activePoint.label,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Spent ${MoneyFormatter.format(activePoint.primaryMinor, currencySymbol, hideBalances, false)}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        text = MoneyFormatter.format(activePoint.primaryMinor, currencySymbol, hideBalances, false),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = colors.accent
                     )
                     if (showIncomeBars && activePoint.secondaryMinor > 0L) {
                         Text(
                             text = "In ${MoneyFormatter.format(activePoint.secondaryMinor, currencySymbol, hideBalances, false)}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            color = colors.positive
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = colors.info
                         )
                     }
                 }
@@ -116,12 +130,12 @@ fun SpendingBarChart(
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textTertiary
                 )
-                Text(
-                    text = "Peak ${MoneyFormatter.formatCompact(maxVal, currencySymbol, hideBalances)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = colors.textTertiary
-                )
             }
+            Text(
+                text = "Peak ${MoneyFormatter.formatCompact(maxVal, currencySymbol, hideBalances)}",
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = colors.textTertiary
+            )
         }
 
         Spacer(Modifier.height(10.dp))
@@ -129,36 +143,39 @@ fun SpendingBarChart(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(152.dp)
+                .height(158.dp)
         ) {
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(152.dp)
+                    .height(158.dp)
                     .pointerInput(points) {
                         detectTapGestures { offset ->
                             if (points.isEmpty()) return@detectTapGestures
                             val slotWidth = size.width / points.size.toFloat()
                             val idx = (offset.x / slotWidth).toInt().coerceIn(0, points.lastIndex)
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             selectedIndex = if (selectedIndex == idx) null else idx
                         }
                     }
             ) {
                 val guideColor = colors.border
+                val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
                 for (i in 0..2) {
                     val y = size.height * (i / 3f) + 6.dp.toPx()
                     drawLine(
                         color = guideColor,
                         start = Offset(0f, y),
                         end = Offset(size.width, y),
-                        strokeWidth = 1.dp.toPx()
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = dashEffect
                     )
                 }
 
                 if (points.isEmpty()) return@Canvas
                 val slotWidth = size.width / points.size.toFloat()
                 val usableHeight = size.height - 10.dp.toPx()
-                val corner = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                val corner = CornerRadius(8.dp.toPx(), 8.dp.toPx())
 
                 points.forEachIndexed { idx, pt ->
                     val isSelected = selectedIndex == idx
@@ -170,39 +187,76 @@ fun SpendingBarChart(
                         val center = idx * slotWidth + slotWidth / 2f
 
                         val spendRatio = (pt.primaryMinor.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f) * progress
-                        val spendH = max(if (pt.primaryMinor > 0) 4.dp.toPx() else 2.dp.toPx(), usableHeight * spendRatio)
+                        val spendH = max(if (pt.primaryMinor > 0) 6.dp.toPx() else 2.dp.toPx(), usableHeight * spendRatio)
+                        val spendTop = size.height - spendH
                         drawRoundRect(
-                            color = colors.accent.copy(alpha = if (dimmed) 0.3f else 1f),
-                            topLeft = Offset(center - barW - gap / 2f, size.height - spendH),
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    colors.accent.copy(alpha = if (dimmed) 0.28f else 1f),
+                                    colors.accent.copy(alpha = if (dimmed) 0.12f else 0.55f)
+                                ),
+                                startY = spendTop,
+                                endY = size.height
+                            ),
+                            topLeft = Offset(center - barW - gap / 2f, spendTop),
                             size = Size(barW, spendH),
                             cornerRadius = corner
                         )
 
                         val incRatio = (pt.secondaryMinor.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f) * progress
-                        val incH = max(if (pt.secondaryMinor > 0) 4.dp.toPx() else 2.dp.toPx(), usableHeight * incRatio)
+                        val incH = max(if (pt.secondaryMinor > 0) 6.dp.toPx() else 2.dp.toPx(), usableHeight * incRatio)
+                        val incTop = size.height - incH
                         drawRoundRect(
-                            color = colors.info.copy(alpha = if (dimmed) 0.25f else 0.72f),
-                            topLeft = Offset(center + gap / 2f, size.height - incH),
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    colors.info.copy(alpha = if (dimmed) 0.22f else 0.88f),
+                                    colors.info.copy(alpha = if (dimmed) 0.10f else 0.42f)
+                                ),
+                                startY = incTop,
+                                endY = size.height
+                            ),
+                            topLeft = Offset(center + gap / 2f, incTop),
                             size = Size(barW, incH),
                             cornerRadius = corner
                         )
                     } else {
-                        val barW = (slotWidth * 0.44f).coerceIn(14.dp.toPx(), 32.dp.toPx())
+                        val barW = (slotWidth * 0.42f).coerceIn(14.dp.toPx(), 32.dp.toPx())
                         val left = idx * slotWidth + (slotWidth - barW) / 2f
                         val ratio = (pt.primaryMinor.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f) * progress
-                        val h = max(if (pt.primaryMinor > 0) 6.dp.toPx() else 2.dp.toPx(), usableHeight * ratio)
-                        val barColor = when {
-                            pt.primaryMinor == 0L -> colors.border
-                            isSelected -> colors.accent
-                            dimmed -> colors.accent.copy(alpha = 0.28f)
-                            else -> colors.accent.copy(alpha = 0.85f)
+                        val h = max(if (pt.primaryMinor > 0) 7.dp.toPx() else 3.dp.toPx(), usableHeight * ratio)
+                        val top = size.height - h
+                        if (pt.primaryMinor == 0L) {
+                            drawRoundRect(
+                                color = colors.border,
+                                topLeft = Offset(left, top),
+                                size = Size(barW, h),
+                                cornerRadius = corner
+                            )
+                        } else {
+                            val topAlpha = when {
+                                isSelected -> 1f
+                                dimmed -> 0.28f
+                                else -> 0.96f
+                            }
+                            val bottomAlpha = when {
+                                isSelected -> 0.62f
+                                dimmed -> 0.12f
+                                else -> 0.42f
+                            }
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        colors.accent.copy(alpha = topAlpha),
+                                        colors.accent.copy(alpha = bottomAlpha)
+                                    ),
+                                    startY = top,
+                                    endY = size.height
+                                ),
+                                topLeft = Offset(left, top),
+                                size = Size(barW, h),
+                                cornerRadius = corner
+                            )
                         }
-                        drawRoundRect(
-                            color = barColor,
-                            topLeft = Offset(left, size.height - h),
-                            size = Size(barW, h),
-                            cornerRadius = corner
-                        )
                     }
                 }
             }
@@ -216,7 +270,10 @@ fun SpendingBarChart(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clickable { selectedIndex = if (selectedIndex == idx) null else idx },
+                        .clickable {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedIndex = if (selectedIndex == idx) null else idx
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -234,7 +291,7 @@ fun SpendingBarChart(
 }
 
 /**
- * Sleek minimalist interactive Donut / Pie chart for spending categories.
+ * Upgraded Donut Ring chart with Apple-ring style rounded caps and ambient active glow.
  */
 @Composable
 fun CategoryDonutChart(
@@ -247,11 +304,12 @@ fun CategoryDonutChart(
     modifier: Modifier = Modifier
 ) {
     val colors = DatsThemeTokens.colors
+    val haptics = LocalHapticFeedback.current
     var animateTrigger by remember(categories) { mutableStateOf(false) }
     LaunchedEffect(categories) { animateTrigger = true }
     val sweepProgress by animateFloatAsState(
         targetValue = if (animateTrigger) 1f else 0f,
-        animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing),
         label = "donutSweep"
     )
 
@@ -262,12 +320,12 @@ fun CategoryDonutChart(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(212.dp),
+            .height(222.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(
             modifier = Modifier
-                .size(196.dp)
+                .size(204.dp)
                 .pointerInput(categories) {
                     detectTapGestures { offset ->
                         if (categories.isEmpty()) return@detectTapGestures
@@ -286,6 +344,7 @@ fun CategoryDonutChart(
                         for (cat in categories) {
                             val span = cat.shareFraction * 360.0
                             if (angle in acc..(acc + span)) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 if (selectedCategoryId == cat.categoryId) onSelectCategory(null)
                                 else onSelectCategory(cat)
                                 return@detectTapGestures
@@ -295,42 +354,59 @@ fun CategoryDonutChart(
                     }
                 }
         ) {
-            val baseStroke = 20.dp.toPx()
-            val selectedStroke = 25.dp.toPx()
-            val inset = selectedStroke / 2f + 4.dp.toPx()
+            val baseStroke = 18.dp.toPx()
+            val selectedStroke = 23.dp.toPx()
+            val inset = selectedStroke / 2f + 6.dp.toPx()
             val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
             val topLeft = Offset(inset, inset)
 
-            if (categories.isEmpty() || totalSpentMinor <= 0L) {
-                drawArc(
-                    color = colors.border,
-                    startAngle = 0f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = baseStroke)
-                )
-                return@Canvas
-            }
+            // Subtle base track ring
+            drawArc(
+                color = colors.surfaceElevated,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = baseStroke)
+            )
 
-            val gapDegrees = if (categories.size > 1) 2.2f else 0f
+            if (categories.isEmpty() || totalSpentMinor <= 0L) return@Canvas
+
+            val gapDegrees = if (categories.size > 1) 7.5f else 0f
             var startAngle = -90f
             categories.forEach { cat ->
                 val rawSweep = cat.shareFraction * 360f * sweepProgress
-                val sweep = (rawSweep - gapDegrees).coerceAtLeast(1.5f)
+                val sweep = (rawSweep - gapDegrees).coerceAtLeast(2f)
                 val isSelected = selectedCategoryId == cat.categoryId
                 val dimmed = selectedCategoryId != null && !isSelected
+                val sliceColor = Color(cat.colorHex)
+
+                if (isSelected) {
+                    drawArc(
+                        color = sliceColor.copy(alpha = 0.20f),
+                        startAngle = startAngle + gapDegrees / 2f,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(
+                            width = selectedStroke + 8.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    )
+                }
+
                 drawArc(
-                    color = Color(cat.colorHex).copy(alpha = if (dimmed) 0.28f else 1f),
-                    startAngle = startAngle,
+                    color = sliceColor.copy(alpha = if (dimmed) 0.25f else 1f),
+                    startAngle = startAngle + gapDegrees / 2f,
                     sweepAngle = sweep,
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,
                     style = Stroke(
                         width = if (isSelected) selectedStroke else baseStroke,
-                        cap = StrokeCap.Butt
+                        cap = StrokeCap.Round
                     )
                 )
                 startAngle += rawSweep
@@ -339,7 +415,7 @@ fun CategoryDonutChart(
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 36.dp)
+            modifier = Modifier.padding(horizontal = 40.dp)
         ) {
             if (selectedItem != null) {
                 Text(
@@ -354,14 +430,14 @@ fun CategoryDonutChart(
                     amountMinor = selectedItem.spentMinor,
                     symbol = currencySymbol,
                     hide = hideBalances,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
                     showDecimalsIfZero = false
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = "${(selectedItem.shareFraction * 100).toInt()}% of spend",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = Color(selectedItem.colorHex)
                 )
             } else {
@@ -375,8 +451,8 @@ fun CategoryDonutChart(
                     amountMinor = totalSpentMinor,
                     symbol = currencySymbol,
                     hide = hideBalances,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
                     showDecimalsIfZero = false
                 )
                 Spacer(Modifier.height(2.dp))
@@ -391,8 +467,7 @@ fun CategoryDonutChart(
 }
 
 /**
- * Stacked horizontal allocation bar for Stipend Payoff Planner:
- * Loans Set-Aside vs Planned Savings vs Remaining Free Stipend.
+ * Stacked horizontal allocation bar with rounded pill segments.
  */
 @Composable
 fun StipendAllocationBar(
@@ -414,15 +489,16 @@ fun StipendAllocationBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(10.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .clip(RoundedCornerShape(999.dp))
                 .background(colors.surfaceElevated),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             if (loansFrac > 0.005f) {
                 Box(
                     modifier = Modifier
                         .weight(loansFrac)
                         .height(10.dp)
+                        .clip(RoundedCornerShape(999.dp))
                         .background(colors.negative)
                 )
             }
@@ -431,6 +507,7 @@ fun StipendAllocationBar(
                     modifier = Modifier
                         .weight(savingsFrac)
                         .height(10.dp)
+                        .clip(RoundedCornerShape(999.dp))
                         .background(colors.info)
                 )
             }
@@ -439,6 +516,7 @@ fun StipendAllocationBar(
                     modifier = Modifier
                         .weight(leftoverFrac)
                         .height(10.dp)
+                        .clip(RoundedCornerShape(999.dp))
                         .background(colors.accent)
                 )
             }
@@ -448,7 +526,7 @@ fun StipendAllocationBar(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             LegendDot(color = colors.negative, label = "Loans")
             LegendDot(color = colors.info, label = "Savings")
@@ -467,7 +545,7 @@ private fun LegendDot(color: Color, label: String) {
                 .clip(CircleShape)
                 .background(color)
         )
-        Spacer(Modifier.width(5.dp))
+        Spacer(Modifier.width(6.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,

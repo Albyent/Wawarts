@@ -72,7 +72,7 @@ fun StatsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 128.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -172,7 +172,11 @@ fun StatsScreen(
 
         // Bar Chart Card
         item {
-            DatsCard(padding = PaddingValues(18.dp)) {
+            DatsCard(
+                luminousHero = true,
+                cornerRadius = 22.dp,
+                padding = PaddingValues(18.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

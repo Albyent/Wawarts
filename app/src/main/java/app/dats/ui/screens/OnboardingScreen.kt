@@ -58,6 +58,7 @@ import app.dats.domain.MoneyFormatter
 import app.dats.domain.SupportedCurrencies
 import app.dats.ui.components.DatsCard
 import app.dats.ui.components.DatsIcons
+import app.dats.ui.components.WawartsBrandMark
 import app.dats.ui.theme.DatsThemeTokens
 
 private data class StarterAccountPreset(
@@ -125,13 +126,8 @@ fun OnboardingScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(colors.accent)
-                )
-                Spacer(Modifier.width(8.dp))
+                WawartsBrandMark(size = 28.dp)
+                Spacer(Modifier.width(9.dp))
                 Text(
                     text = "WAWARTS",
                     style = MaterialTheme.typography.titleSmall.copy(
