@@ -912,6 +912,21 @@ class WawartsViewModel(
         )
     }
 
+    fun resetAllData() {
+        viewModelScope.launch {
+            repository.resetAllData(preserveAppearance = true)
+            _statsRange.value = StatsRange.THIS_MONTH
+            _pendingBackupPreview.value = null
+            ReminderScheduler.syncSchedule(
+                context = application,
+                enabled = false,
+                hourOfDay = 9,
+                forceUpdate = true
+            )
+            emitStatus("Fresh start ready")
+        }
+    }
+
     class Factory(
         private val application: Application,
         private val repository: WawartsRepository

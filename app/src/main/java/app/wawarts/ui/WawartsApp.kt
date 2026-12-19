@@ -400,6 +400,14 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                             },
                             onExportCsv = {
                                 exportCsvLauncher.launch("wawarts-transactions-${LocalDate.now()}.csv")
+                            },
+                            onFreshStart = {
+                                currentTabName = WawartsTab.HOME.name
+                                overlayRouteKey = OVERLAY_NONE
+                                returnOverlayRouteKey = null
+                                activityAccountFilterId = null
+                                activityCategoryFilterId = null
+                                viewModel.resetAllData()
                             }
                         )
                     }

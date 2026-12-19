@@ -1209,6 +1209,32 @@ class WawartsRepository(private val db: WawartsDatabase) {
         }
     }
 
+    suspend fun resetAllData(preserveAppearance: Boolean = true) {
+        db.withTransaction {
+            val existing = settingsDao.get()
+            paydayChecklistDao.deleteAll()
+            paydayCycleDao.deleteAll()
+            recurringBillDao.deleteAll()
+            loanPaymentDao.deleteAll()
+            loanDao.deleteAll()
+            transactionDao.deleteAll()
+            categoryDao.deleteAll()
+            accountDao.deleteAll()
+
+            val freshSettings = if (preserveAppearance && existing != null) {
+                AppSettingsEntity(
+                    themeMode = existing.themeMode,
+                    accentPalette = existing.accentPalette,
+                    onboardingCompleted = false
+                )
+            } else {
+                AppSettingsEntity(onboardingCompleted = false)
+            }
+            settingsDao.upsert(freshSettings)
+            categoryDao.insertAll(defaultCategories())
+        }
+    }
+
     companion object {
         fun defaultCategories(): List<CategoryEntity> = listOf(
             CategoryEntity(name = "Food & Dining", kind = "EXPENSE", iconKey = "food", colorHex = 0xFFF97316, sortOrder = 0),

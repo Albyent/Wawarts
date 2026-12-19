@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.UploadFile
@@ -86,6 +87,7 @@ import app.wawarts.ui.components.IconBadge
 import app.wawarts.ui.components.SectionHeader
 import app.wawarts.ui.components.SegmentedPillBar
 import app.wawarts.ui.components.WawartsCard
+import app.wawarts.ui.components.WawartsConfirmDialog
 import app.wawarts.ui.components.WawartsIcons
 import app.wawarts.ui.components.WawartsSubScreenTopBar
 import app.wawarts.ui.components.wawartsSwitchColors
@@ -124,6 +126,7 @@ fun SettingsScreen(
     onExportJsonBackup: () -> Unit,
     onRestoreJsonBackup: () -> Unit,
     onExportCsv: () -> Unit,
+    onFreshStart: () -> Unit = {},
     lastBackupEpochMs: Long? = null
 ) {
     val colors = WawartsThemeTokens.colors
@@ -145,6 +148,7 @@ fun SettingsScreen(
                 ) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var showFreshStartConfirm by remember { mutableStateOf(false) }
     var notificationPermissionDenied by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner, context) {
@@ -547,7 +551,7 @@ fun SettingsScreen(
                         icon = Icons.Rounded.Fingerprint,
                         tint = colors.info,
                         title = "App Lock (Biometric / PIN)",
-                        subtitle = "Optional — unlock with fingerprint, face, or device PIN",
+                        subtitle = "Unlock once on app open with fingerprint, face, or PIN",
                         checked = settings.appLockEnabled,
                         enabled = canAuthenticate || settings.appLockEnabled,
                         onCheckedChange = { enableLock ->
@@ -681,8 +685,8 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. Data, Backup & Export
-            item(key = "sec_backup", contentType = "section_header") { SectionHeader(title = "Backup & Export") }
+            // 6. Data, Backup & Reset
+            item(key = "sec_backup", contentType = "section_header") { SectionHeader(title = "Backup & Data") }
             item(key = "card_backup", contentType = "settings_list_card") {
                 WawartsCard(padding = PaddingValues(vertical = 6.dp, horizontal = 8.dp)) {
                     SettingsActionRow(
@@ -708,9 +712,37 @@ fun SettingsScreen(
                         tint = colors.positive,
                         onClick = onExportCsv
                     )
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(1.dp).background(colors.border.copy(alpha = 0.5f)))
+                    SettingsActionRow(
+                        icon = Icons.Rounded.RestartAlt,
+                        title = "Fresh Start",
+                        subtitle = "Erase all wallets, entries, loans & return to setup",
+                        tint = colors.negative,
+                        onClick = { showFreshStartConfirm = true }
+                    )
                 }
             }
         }
+    }
+
+    if (showFreshStartConfirm) {
+        WawartsConfirmDialog(
+            title = "Start Fresh?",
+            message = "This permanently erases all wallets, entries, loans, recurring bills, and payday cycles on this device, then restarts setup from scratch. Export a backup first if you might want your history later.",
+            confirmLabel = "Erase & Start Fresh",
+            isDestructive = true,
+            secondaryLabel = "Export Backup First",
+            onSecondary = {
+                showFreshStartConfirm = false
+                onExportJsonBackup()
+            },
+            onConfirm = {
+                showFreshStartConfirm = false
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onFreshStart()
+            },
+            onDismiss = { showFreshStartConfirm = false }
+        )
     }
 }
 

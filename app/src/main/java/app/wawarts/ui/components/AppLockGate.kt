@@ -51,6 +51,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.wawarts.platform.AppLockManager
 import app.wawarts.ui.theme.WawartsRadius
 import app.wawarts.ui.theme.WawartsThemeTokens
+import kotlinx.coroutines.delay
+
+/**
+ * Process-scoped unlock session.
+ * Stays unlocked while Wawarts remains alive in RAM (switching apps and returning won't re-prompt),
+ * and automatically starts locked (`false`) on a fresh app launch once the process restarts.
+ */
+private object AppLockSession {
+    var unlockedInProcess: Boolean = false
+}
 
 @Composable
 fun AppLockGate(
@@ -61,35 +71,42 @@ fun AppLockGate(
     val lifecycleOwner = LocalLifecycleOwner.current
     val activity = remember(context) { context.findFragmentActivity() }
     var canAuth by remember(context) { mutableStateOf(AppLockManager.canAuthenticate(context)) }
+    var isResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
 
     var wasEnabled by rememberSaveable { mutableStateOf(enabled) }
-    var unlocked by rememberSaveable { mutableStateOf(!enabled) }
+    var unlocked by remember { mutableStateOf(!enabled || AppLockSession.unlockedInProcess) }
     var isAuthenticating by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(enabled) {
         if (enabled && !wasEnabled) {
-            // Turning App Lock ON in Settings keeps the current session unlocked instead of locking the user out.
+            // Turning App Lock ON in Settings keeps the current session unlocked; next fresh launch will lock.
+            AppLockSession.unlockedInProcess = true
             unlocked = true
             errorMessage = null
         } else if (!enabled) {
+            AppLockSession.unlockedInProcess = false
             unlocked = true
             isAuthenticating = false
             errorMessage = null
+        } else if (AppLockSession.unlockedInProcess) {
+            unlocked = true
         }
         wasEnabled = enabled
     }
 
-    DisposableEffect(lifecycleOwner, enabled, activity) {
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> {
-                    if (enabled && activity?.isChangingConfigurations != true && !isAuthenticating) {
-                        unlocked = false
-                    }
-                }
                 Lifecycle.Event.ON_RESUME -> {
+                    isResumed = true
                     canAuth = AppLockManager.canAuthenticate(context)
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    isResumed = false
+                    isAuthenticating = false
                 }
                 else -> Unit
             }
@@ -104,13 +121,14 @@ fun AppLockGate(
     val showLockOverlay = enabled && activity != null && canAuth && !unlocked
 
     val triggerAuth: () -> Unit = {
-        if (activity != null && !isAuthenticating && !unlocked) {
+        if (activity != null && isResumed && !isAuthenticating && !unlocked) {
             isAuthenticating = true
             errorMessage = null
             AppLockManager.authenticate(
                 activity = activity,
                 onSuccess = {
                     isAuthenticating = false
+                    AppLockSession.unlockedInProcess = true
                     unlocked = true
                 },
                 onError = { msg ->
@@ -121,8 +139,10 @@ fun AppLockGate(
         }
     }
 
-    LaunchedEffect(showLockOverlay, activity) {
-        if (showLockOverlay) {
+    // Wait until the window is RESUMED so under-display fingerprint scanners reliably appear on cold launch
+    LaunchedEffect(showLockOverlay, isResumed, activity) {
+        if (showLockOverlay && isResumed) {
+            delay(120)
             triggerAuth()
         }
     }
