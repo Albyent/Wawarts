@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -45,6 +47,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,16 +59,39 @@ import app.wawarts.domain.DebtSavingsTrendPoint
 import app.wawarts.domain.IncomeSplitSummary
 import app.wawarts.domain.MoneyFormatter
 import app.wawarts.domain.PacePoint
+import app.wawarts.ui.theme.NumericFontFeatures
+import app.wawarts.ui.theme.WawartsRadius
 import app.wawarts.ui.theme.WawartsThemeTokens
+import app.wawarts.ui.theme.legibleColorOnSurface
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.math.roundToInt
+
+private const val CHART_REVEAL_MS = 280
+
+private fun easedBarBrush(
+    color: Color,
+    topAlpha: Float,
+    bottomAlpha: Float,
+    startY: Float,
+    endY: Float
+): Brush {
+    val midAlpha = bottomAlpha + (topAlpha - bottomAlpha) * 0.62f
+    return Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.0f to color.copy(alpha = topAlpha),
+            0.45f to color.copy(alpha = midAlpha),
+            1.0f to color.copy(alpha = bottomAlpha)
+        ),
+        startY = startY,
+        endY = endY
+    )
+}
 
 /**
- * Upgraded interactive bar chart with vertical gradient fills, dashed guides,
+ * Upgraded interactive bar chart with eased vertical gradient fills, dashed guides,
  * floating pill inspection readout, and subtle haptic feedback.
  */
 @Composable
@@ -78,13 +105,14 @@ fun SpendingBarChart(
     val colors = WawartsThemeTokens.colors
     val haptics = LocalHapticFeedback.current
     var selectedIndex by remember(points) { mutableStateOf<Int?>(null) }
-    var animateTrigger by remember(points) { mutableStateOf(false) }
-    LaunchedEffect(points) { animateTrigger = true }
+    var animateTrigger by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { animateTrigger = true }
     val progress by animateFloatAsState(
         targetValue = if (animateTrigger) 1f else 0f,
-        animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = CHART_REVEAL_MS, easing = FastOutSlowInEasing),
         label = "barProgress"
     )
+    val guideDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
 
     val maxVal = remember(points, showIncomeBars) {
         points.maxOfOrNull {
@@ -92,21 +120,32 @@ fun SpendingBarChart(
         }?.coerceAtLeast(100L) ?: 100L
     }
 
+    val chartDescription = remember(points, maxVal, currencySymbol, hideBalances, showIncomeBars) {
+        if (points.isEmpty()) {
+            "Spending bar chart, no data"
+        } else {
+            val peak = MoneyFormatter.formatCompact(maxVal, currencySymbol, hideBalances)
+            val kind = if (showIncomeBars) "Spending and income" else "Spending"
+            "$kind bar chart with ${points.size} periods, peak $peak. Tap any bar to inspect."
+        }
+    }
+
     Column(modifier = modifier.fillMaxWidth()) {
         val activePoint = selectedIndex?.let { points.getOrNull(it) }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(28.dp),
+                .heightIn(min = 28.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (activePoint != null) {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .weight(1f, fill = false)
+                        .clip(RoundedCornerShape(WawartsRadius.Pill))
                         .background(colors.surfaceElevated)
-                        .border(1.dp, colors.borderStrong, RoundedCornerShape(999.dp))
+                        .border(1.dp, colors.borderStrong, RoundedCornerShape(WawartsRadius.Pill))
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -114,21 +153,27 @@ fun SpendingBarChart(
                     Text(
                         text = activePoint.label,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.textPrimary
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = MoneyFormatter.format(activePoint.primaryMinor, currencySymbol, hideBalances, false),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
+                            fontFeatureSettings = NumericFontFeatures
                         ),
-                        color = colors.accent
+                        color = colors.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (showIncomeBars && activePoint.secondaryMinor > 0L) {
                         Text(
                             text = "In ${MoneyFormatter.format(activePoint.secondaryMinor, currencySymbol, hideBalances, false)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = colors.info
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = NumericFontFeatures),
+                            color = colors.info,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -136,13 +181,19 @@ fun SpendingBarChart(
                 Text(
                     text = "Tap any bar to inspect",
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.textTertiary
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
             }
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = "Peak ${MoneyFormatter.formatCompact(maxVal, currencySymbol, hideBalances)}",
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                color = colors.textTertiary
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = NumericFontFeatures),
+                color = colors.textTertiary,
+                maxLines = 1,
+                softWrap = false
             )
         }
 
@@ -157,6 +208,7 @@ fun SpendingBarChart(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(158.dp)
+                    .semantics { contentDescription = chartDescription }
                     .pointerInput(points) {
                         detectTapGestures { offset ->
                             if (points.isEmpty()) return@detectTapGestures
@@ -168,7 +220,6 @@ fun SpendingBarChart(
                     }
             ) {
                 val guideColor = colors.border
-                val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
                 for (i in 0..2) {
                     val y = size.height * (i / 3f) + 6.dp.toPx()
                     drawLine(
@@ -176,7 +227,7 @@ fun SpendingBarChart(
                         start = Offset(0f, y),
                         end = Offset(size.width, y),
                         strokeWidth = 1.dp.toPx(),
-                        pathEffect = dashEffect
+                        pathEffect = guideDashEffect
                     )
                 }
 
@@ -198,11 +249,10 @@ fun SpendingBarChart(
                         val spendH = max(if (pt.primaryMinor > 0) 6.dp.toPx() else 2.dp.toPx(), usableHeight * spendRatio)
                         val spendTop = size.height - spendH
                         drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    colors.accent.copy(alpha = if (dimmed) 0.28f else 1f),
-                                    colors.accent.copy(alpha = if (dimmed) 0.12f else 0.55f)
-                                ),
+                            brush = easedBarBrush(
+                                color = colors.accent,
+                                topAlpha = if (dimmed) 0.28f else 1f,
+                                bottomAlpha = if (dimmed) 0.12f else 0.55f,
                                 startY = spendTop,
                                 endY = size.height
                             ),
@@ -215,11 +265,10 @@ fun SpendingBarChart(
                         val incH = max(if (pt.secondaryMinor > 0) 6.dp.toPx() else 2.dp.toPx(), usableHeight * incRatio)
                         val incTop = size.height - incH
                         drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    colors.info.copy(alpha = if (dimmed) 0.22f else 0.88f),
-                                    colors.info.copy(alpha = if (dimmed) 0.10f else 0.42f)
-                                ),
+                            brush = easedBarBrush(
+                                color = colors.info,
+                                topAlpha = if (dimmed) 0.22f else 0.88f,
+                                bottomAlpha = if (dimmed) 0.10f else 0.42f,
                                 startY = incTop,
                                 endY = size.height
                             ),
@@ -252,11 +301,10 @@ fun SpendingBarChart(
                                 else -> 0.42f
                             }
                             drawRoundRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        colors.accent.copy(alpha = topAlpha),
-                                        colors.accent.copy(alpha = bottomAlpha)
-                                    ),
+                                brush = easedBarBrush(
+                                    color = colors.accent,
+                                    topAlpha = topAlpha,
+                                    bottomAlpha = bottomAlpha,
                                     startY = top,
                                     endY = size.height
                                 ),
@@ -287,7 +335,7 @@ fun SpendingBarChart(
                     Text(
                         text = pt.label,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                         ),
                         color = if (isSelected) colors.textPrimary else colors.textTertiary,
                         maxLines = 1
@@ -299,7 +347,7 @@ fun SpendingBarChart(
 }
 
 /**
- * Upgraded Donut Ring chart with Apple-ring style rounded caps and ambient active glow.
+ * Upgraded Donut Ring chart with Apple-ring style caps and ambient active glow.
  */
 @Composable
 fun CategoryDonutChart(
@@ -313,16 +361,27 @@ fun CategoryDonutChart(
 ) {
     val colors = WawartsThemeTokens.colors
     val haptics = LocalHapticFeedback.current
-    var animateTrigger by remember(categories) { mutableStateOf(false) }
-    LaunchedEffect(categories) { animateTrigger = true }
+    var animateTrigger by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { animateTrigger = true }
     val sweepProgress by animateFloatAsState(
         targetValue = if (animateTrigger) 1f else 0f,
-        animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = CHART_REVEAL_MS, easing = FastOutSlowInEasing),
         label = "donutSweep"
     )
 
     val selectedItem = remember(categories, selectedCategoryId) {
         categories.firstOrNull { it.categoryId == selectedCategoryId }
+    }
+
+    val chartDescription = remember(categories, totalSpentMinor, currencySymbol, hideBalances) {
+        if (categories.isEmpty()) {
+            "Category spending donut chart, no spending recorded"
+        } else {
+            val total = MoneyFormatter.formatCompact(totalSpentMinor, currencySymbol, hideBalances)
+            val top = categories.first()
+            val topPct = (top.shareFraction * 100f).roundToInt()
+            "Category spending donut chart, total $total across ${categories.size} categories. Largest is ${top.name} at $topPct percent. Tap a slice to inspect."
+        }
     }
 
     Box(
@@ -334,6 +393,7 @@ fun CategoryDonutChart(
         Canvas(
             modifier = Modifier
                 .size(204.dp)
+                .semantics { contentDescription = chartDescription }
                 .pointerInput(categories) {
                     detectTapGestures { offset ->
                         if (categories.isEmpty()) return@detectTapGestures
@@ -426,6 +486,7 @@ fun CategoryDonutChart(
             modifier = Modifier.padding(horizontal = 40.dp)
         ) {
             if (selectedItem != null) {
+                val sliceColor = Color(selectedItem.colorHex)
                 Text(
                     text = selectedItem.name,
                     style = MaterialTheme.typography.labelMedium,
@@ -445,8 +506,12 @@ fun CategoryDonutChart(
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = "${(selectedItem.shareFraction * 100f).roundToInt()}% of spend",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color(selectedItem.colorHex)
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = NumericFontFeatures
+                    ),
+                    color = legibleColorOnSurface(sliceColor, colors.isDark),
+                    maxLines = 1
                 )
             } else {
                 Text(
@@ -466,8 +531,11 @@ fun CategoryDonutChart(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = "${categories.size} ${if (categories.size == 1) "category" else "categories"}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textTertiary
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = NumericFontFeatures
+                    ),
+                    color = colors.textTertiary,
+                    maxLines = 1
                 )
             }
         }
@@ -498,7 +566,7 @@ fun StipendAllocationBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(10.dp)
-                .clip(RoundedCornerShape(999.dp))
+                .clip(RoundedCornerShape(WawartsRadius.Pill))
                 .background(colors.surfaceElevated),
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
@@ -507,7 +575,7 @@ fun StipendAllocationBar(
                     modifier = Modifier
                         .weight(loansFrac)
                         .height(10.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(RoundedCornerShape(WawartsRadius.Pill))
                         .background(colors.negative)
                 )
             }
@@ -516,7 +584,7 @@ fun StipendAllocationBar(
                     modifier = Modifier
                         .weight(savingsFrac)
                         .height(10.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(RoundedCornerShape(WawartsRadius.Pill))
                         .background(colors.info)
                 )
             }
@@ -525,7 +593,7 @@ fun StipendAllocationBar(
                     modifier = Modifier
                         .weight(leftoverFrac)
                         .height(10.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(RoundedCornerShape(WawartsRadius.Pill))
                         .background(colors.accent)
                 )
             }
@@ -558,11 +626,11 @@ fun IncomeSplitChart(
     modifier: Modifier = Modifier
 ) {
     val colors = WawartsThemeTokens.colors
-    var animateTrigger by remember(split) { mutableStateOf(false) }
-    LaunchedEffect(split) { animateTrigger = true }
+    var animateTrigger by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { animateTrigger = true }
     val progress by animateFloatAsState(
         targetValue = if (animateTrigger) 1f else 0f,
-        animationSpec = tween(durationMillis = 580, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = CHART_REVEAL_MS, easing = FastOutSlowInEasing),
         label = "incomeSplitProgress"
     )
 
@@ -612,7 +680,7 @@ fun IncomeSplitChart(
                     text = MoneyFormatter.format(split.totalIncomeMinor, currencySymbol, hideBalances, false),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum"
+                        fontFeatureSettings = NumericFontFeatures
                     ),
                     color = colors.textPrimary
                 )
@@ -620,7 +688,7 @@ fun IncomeSplitChart(
                     text = MoneyFormatter.format(totalOutflows, currencySymbol, hideBalances, false),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum"
+                        fontFeatureSettings = NumericFontFeatures
                     ),
                     color = colors.textSecondary
                 )
@@ -634,7 +702,7 @@ fun IncomeSplitChart(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(14.dp)
-                .clip(RoundedCornerShape(999.dp))
+                .clip(RoundedCornerShape(WawartsRadius.Pill))
         ) {
             val radius = CornerRadius(size.height / 2f, size.height / 2f)
             drawRoundRect(
@@ -772,7 +840,7 @@ private fun IncomeSplitTile(
                 text = pctText,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum"
+                    fontFeatureSettings = NumericFontFeatures
                 ),
                 color = if (segment.amountMinor > 0L) segment.color else colors.textTertiary
             )
@@ -792,7 +860,7 @@ private fun IncomeSplitTile(
 
 /**
  * Interactive animated cumulative spending pace line chart comparing actual spending
- * (solid accent curve + soft vertical gradient fill) against the dashed linear target pace.
+ * (solid accent curve + smooth 4-stop eased vertical gradient fill) against the dashed linear target pace.
  */
 @Composable
 fun SpendingPaceChart(
@@ -806,13 +874,15 @@ fun SpendingPaceChart(
     val colors = WawartsThemeTokens.colors
     val haptics = LocalHapticFeedback.current
     var selectedIndex by remember(points) { mutableStateOf<Int?>(null) }
-    var animateTrigger by remember(points) { mutableStateOf(false) }
-    LaunchedEffect(points) { animateTrigger = true }
+    var animateTrigger by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { animateTrigger = true }
     val progress by animateFloatAsState(
         targetValue = if (animateTrigger) 1f else 0f,
-        animationSpec = tween(durationMillis = 640, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = CHART_REVEAL_MS, easing = FastOutSlowInEasing),
         label = "paceLineProgress"
     )
+    val guideDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
+    val targetDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f) }
 
     val hasTarget = remember(points) { points.any { it.targetCumulativeMinor > 0L } }
     val maxVal = remember(points) {
@@ -821,9 +891,19 @@ fun SpendingPaceChart(
     }
     val overBurn = safeDailyMinor > 0L && dailyAverageMinor > safeDailyMinor
 
+    val chartDescription = remember(points, dailyAverageMinor, safeDailyMinor, currencySymbol, hideBalances) {
+        if (points.isEmpty()) {
+            "Spending pace chart, no data"
+        } else {
+            val avg = MoneyFormatter.formatCompact(dailyAverageMinor, currencySymbol, hideBalances)
+            val latest = MoneyFormatter.formatCompact(points.last().cumulativeSpentMinor, currencySymbol, hideBalances)
+            "Cumulative spending pace chart over ${points.size} days, daily average $avg, cumulative total $latest. Tap chart to inspect a day."
+        }
+    }
+
     Column(modifier = modifier.fillMaxWidth()) {
         // Top summary strip: Daily Avg vs Safe / Day
-        val stripShape = RoundedCornerShape(14.dp)
+        val stripShape = RoundedCornerShape(WawartsRadius.Button)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -902,16 +982,17 @@ fun SpendingPaceChart(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(28.dp),
+                .heightIn(min = 28.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (activePoint != null) {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .weight(1f, fill = false)
+                        .clip(RoundedCornerShape(WawartsRadius.Pill))
                         .background(colors.surfaceElevated)
-                        .border(1.dp, colors.borderStrong, RoundedCornerShape(999.dp))
+                        .border(1.dp, colors.borderStrong, RoundedCornerShape(WawartsRadius.Pill))
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -919,20 +1000,24 @@ fun SpendingPaceChart(
                     Text(
                         text = activePoint.label,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.textPrimary
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = MoneyFormatter.format(activePoint.cumulativeSpentMinor, currencySymbol, hideBalances, false),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
+                            fontFeatureSettings = NumericFontFeatures
                         ),
-                        color = colors.accent
+                        color = colors.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (hasTarget) {
                         Text(
                             text = "vs ${MoneyFormatter.formatCompact(activePoint.targetCumulativeMinor, currencySymbol, hideBalances)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = NumericFontFeatures),
                             color = colors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -943,23 +1028,30 @@ fun SpendingPaceChart(
                 Text(
                     text = "Tap chart to inspect day",
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.textTertiary
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = "Peak ${MoneyFormatter.formatCompact(maxVal, currencySymbol, hideBalances)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = colors.textTertiary
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = NumericFontFeatures),
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
 
         Spacer(Modifier.height(8.dp))
 
-        // Interactive Canvas Line Chart
-        Canvas(
+        // Interactive Line Chart with cached Path & eased gradient allocations
+        Spacer(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(162.dp)
+                .semantics { contentDescription = chartDescription }
                 .pointerInput(points) {
                     detectTapGestures { offset ->
                         if (points.isEmpty()) return@detectTapGestures
@@ -975,192 +1067,208 @@ fun SpendingPaceChart(
                         selectedIndex = if (selectedIndex == idx) null else idx
                     }
                 }
-        ) {
-            val padX = 10.dp.toPx()
-            val padTop = 12.dp.toPx()
-            val padBottom = 10.dp.toPx()
-            val chartW = (size.width - padX * 2f).coerceAtLeast(1f)
-            val chartH = (size.height - padTop - padBottom).coerceAtLeast(1f)
-            val baseY = padTop + chartH
-            val yMax = maxVal.toFloat() * 1.08f
+                .drawWithCache {
+                    val padX = 10.dp.toPx()
+                    val padTop = 12.dp.toPx()
+                    val padBottom = 10.dp.toPx()
+                    val chartW = (size.width - padX * 2f).coerceAtLeast(1f)
+                    val chartH = (size.height - padTop - padBottom).coerceAtLeast(1f)
+                    val baseY = padTop + chartH
+                    val yMax = maxVal.toFloat() * 1.08f
 
-            val guideDash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
-            for (i in 0..2) {
-                val y = padTop + chartH * (i / 2f)
-                drawLine(
-                    color = colors.border,
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 1.dp.toPx(),
-                    pathEffect = guideDash
-                )
-            }
+                    fun xFor(idx: Int): Float = if (points.size == 1) {
+                        padX + chartW * 0.5f
+                    } else {
+                        padX + chartW * (idx.toFloat() / points.lastIndex.toFloat())
+                    }
 
-            if (points.isEmpty()) return@Canvas
+                    fun yFor(minor: Long): Float {
+                        val frac = (minor.toFloat() / yMax).coerceIn(0f, 1f)
+                        return baseY - chartH * frac
+                    }
 
-            fun xFor(idx: Int): Float = if (points.size == 1) {
-                padX + chartW * 0.5f
-            } else {
-                padX + chartW * (idx.toFloat() / points.lastIndex.toFloat())
-            }
+                    val targetPath = if (hasTarget && points.size > 1) {
+                        Path().apply {
+                            moveTo(xFor(0), yFor(points.first().targetCumulativeMinor))
+                            for (i in 1 until points.size) {
+                                lineTo(xFor(i), yFor(points[i].targetCumulativeMinor))
+                            }
+                        }
+                    } else {
+                        null
+                    }
 
-            fun yFor(minor: Long): Float {
-                val frac = (minor.toFloat() / yMax).coerceIn(0f, 1f)
-                return baseY - chartH * frac
-            }
+                    val linePath = if (points.size > 1) Path() else null
+                    val fillPath = if (points.size > 1) Path() else null
+                    if (linePath != null && fillPath != null) {
+                        points.forEachIndexed { idx, pt ->
+                            val x = xFor(idx)
+                            val y = yFor(pt.cumulativeSpentMinor)
+                            if (idx == 0) {
+                                linePath.moveTo(x, y)
+                                fillPath.moveTo(x, baseY)
+                                fillPath.lineTo(x, y)
+                            } else {
+                                linePath.lineTo(x, y)
+                                fillPath.lineTo(x, y)
+                            }
+                        }
+                        fillPath.lineTo(xFor(points.lastIndex), baseY)
+                        fillPath.close()
+                    }
 
-            // Dashed target linear pace line
-            if (hasTarget) {
-                val targetDash = PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f)
-                if (points.size == 1) {
-                    val ty = yFor(points[0].targetCumulativeMinor)
-                    drawLine(
-                        color = colors.textTertiary.copy(alpha = 0.72f),
-                        start = Offset(padX, ty),
-                        end = Offset(padX + chartW, ty),
-                        strokeWidth = 1.6.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        pathEffect = targetDash
+                    val peakAlpha = if (colors.isDark) 0.28f else 0.22f
+                    val areaFillBrush = Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to colors.accent.copy(alpha = peakAlpha),
+                            0.35f to colors.accent.copy(alpha = peakAlpha * 0.45f),
+                            0.72f to colors.accent.copy(alpha = peakAlpha * 0.10f),
+                            1.0f to Color.Transparent
+                        ),
+                        startY = padTop,
+                        endY = baseY
                     )
-                } else {
-                    val targetPath = Path().apply {
-                        moveTo(xFor(0), yFor(points.first().targetCumulativeMinor))
-                        for (i in 1 until points.size) {
-                            lineTo(xFor(i), yFor(points[i].targetCumulativeMinor))
+
+                    val guideStrokePx = 1.dp.toPx()
+                    val targetStroke = Stroke(
+                        width = 1.6.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                        pathEffect = targetDashEffect
+                    )
+                    val lineStroke = Stroke(
+                        width = 2.5.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+
+                    onDrawBehind {
+                        for (i in 0..2) {
+                            val y = padTop + chartH * (i / 2f)
+                            drawLine(
+                                color = colors.border,
+                                start = Offset(0f, y),
+                                end = Offset(size.width, y),
+                                strokeWidth = guideStrokePx,
+                                pathEffect = guideDashEffect
+                            )
+                        }
+
+                        if (points.isEmpty()) return@onDrawBehind
+
+                        // Dashed target linear pace line
+                        if (hasTarget) {
+                            if (points.size == 1) {
+                                val ty = yFor(points[0].targetCumulativeMinor)
+                                drawLine(
+                                    color = colors.textTertiary.copy(alpha = 0.72f),
+                                    start = Offset(padX, ty),
+                                    end = Offset(padX + chartW, ty),
+                                    strokeWidth = 1.6.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    pathEffect = targetDashEffect
+                                )
+                            } else if (targetPath != null) {
+                                drawPath(
+                                    path = targetPath,
+                                    color = colors.textTertiary.copy(alpha = 0.72f),
+                                    style = targetStroke
+                                )
+                            }
+                        }
+
+                        // Actual cumulative spending path + smooth 4-stop gradient fill
+                        if (points.size == 1) {
+                            val cx = xFor(0)
+                            val cy = yFor(points[0].cumulativeSpentMinor)
+                            drawCircle(
+                                color = colors.accent.copy(alpha = 0.20f),
+                                radius = 9.dp.toPx(),
+                                center = Offset(cx, cy)
+                            )
+                            drawCircle(
+                                color = colors.accent,
+                                radius = 4.5.dp.toPx(),
+                                center = Offset(cx, cy)
+                            )
+                        } else if (linePath != null && fillPath != null) {
+                            clipRect(right = size.width * progress) {
+                                drawPath(
+                                    path = fillPath,
+                                    brush = areaFillBrush
+                                )
+                                drawPath(
+                                    path = linePath,
+                                    color = colors.accent,
+                                    style = lineStroke
+                                )
+                            }
+
+                            // Latest point dot when no specific day is selected
+                            if (selectedIndex == null && progress >= 0.96f) {
+                                val lastX = xFor(points.lastIndex)
+                                val lastY = yFor(points.last().cumulativeSpentMinor)
+                                drawCircle(
+                                    color = colors.accent.copy(alpha = 0.22f),
+                                    radius = 7.5.dp.toPx(),
+                                    center = Offset(lastX, lastY)
+                                )
+                                drawCircle(
+                                    color = colors.accent,
+                                    radius = 3.8.dp.toPx(),
+                                    center = Offset(lastX, lastY)
+                                )
+                            }
+                        }
+
+                        // Selected day vertical guide & indicator nodes
+                        val selIdx = selectedIndex
+                        if (selIdx != null && selIdx in points.indices) {
+                            val pt = points[selIdx]
+                            val sx = xFor(selIdx)
+                            val actualY = yFor(pt.cumulativeSpentMinor)
+
+                            drawLine(
+                                color = colors.borderStrong,
+                                start = Offset(sx, padTop),
+                                end = Offset(sx, baseY),
+                                strokeWidth = guideStrokePx,
+                                pathEffect = guideDashEffect
+                            )
+
+                            if (hasTarget) {
+                                val targetY = yFor(pt.targetCumulativeMinor)
+                                drawCircle(
+                                    color = colors.surfaceCard,
+                                    radius = 4.dp.toPx(),
+                                    center = Offset(sx, targetY)
+                                )
+                                drawCircle(
+                                    color = colors.textSecondary,
+                                    radius = 3.dp.toPx(),
+                                    center = Offset(sx, targetY)
+                                )
+                            }
+
+                            drawCircle(
+                                color = colors.accent.copy(alpha = 0.24f),
+                                radius = 9.dp.toPx(),
+                                center = Offset(sx, actualY)
+                            )
+                            drawCircle(
+                                color = colors.surfaceCard,
+                                radius = 5.dp.toPx(),
+                                center = Offset(sx, actualY)
+                            )
+                            drawCircle(
+                                color = colors.accent,
+                                radius = 3.5.dp.toPx(),
+                                center = Offset(sx, actualY)
+                            )
                         }
                     }
-                    drawPath(
-                        path = targetPath,
-                        color = colors.textTertiary.copy(alpha = 0.72f),
-                        style = Stroke(
-                            width = 1.6.dp.toPx(),
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round,
-                            pathEffect = targetDash
-                        )
-                    )
                 }
-            }
-
-            // Actual cumulative spending path + soft gradient fill
-            if (points.size == 1) {
-                val cx = xFor(0)
-                val cy = yFor(points[0].cumulativeSpentMinor)
-                drawCircle(
-                    color = colors.accent.copy(alpha = 0.20f),
-                    radius = 9.dp.toPx(),
-                    center = Offset(cx, cy)
-                )
-                drawCircle(
-                    color = colors.accent,
-                    radius = 4.5.dp.toPx(),
-                    center = Offset(cx, cy)
-                )
-            } else {
-                val linePath = Path()
-                val fillPath = Path()
-                points.forEachIndexed { idx, pt ->
-                    val x = xFor(idx)
-                    val y = yFor(pt.cumulativeSpentMinor)
-                    if (idx == 0) {
-                        linePath.moveTo(x, y)
-                        fillPath.moveTo(x, baseY)
-                        fillPath.lineTo(x, y)
-                    } else {
-                        linePath.lineTo(x, y)
-                        fillPath.lineTo(x, y)
-                    }
-                }
-                fillPath.lineTo(xFor(points.lastIndex), baseY)
-                fillPath.close()
-
-                clipRect(right = size.width * progress) {
-                    drawPath(
-                        path = fillPath,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                colors.accent.copy(alpha = if (colors.isDark) 0.26f else 0.20f),
-                                colors.accent.copy(alpha = 0.02f),
-                                Color.Transparent
-                            ),
-                            startY = padTop,
-                            endY = baseY
-                        )
-                    )
-                    drawPath(
-                        path = linePath,
-                        color = colors.accent,
-                        style = Stroke(
-                            width = 2.5.dp.toPx(),
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
-                        )
-                    )
-                }
-
-                // Latest point dot when no specific day is selected
-                if (selectedIndex == null && progress >= 0.96f) {
-                    val lastX = xFor(points.lastIndex)
-                    val lastY = yFor(points.last().cumulativeSpentMinor)
-                    drawCircle(
-                        color = colors.accent.copy(alpha = 0.22f),
-                        radius = 7.5.dp.toPx(),
-                        center = Offset(lastX, lastY)
-                    )
-                    drawCircle(
-                        color = colors.accent,
-                        radius = 3.8.dp.toPx(),
-                        center = Offset(lastX, lastY)
-                    )
-                }
-            }
-
-            // Selected day vertical guide & indicator nodes
-            val selIdx = selectedIndex
-            if (selIdx != null && selIdx in points.indices) {
-                val pt = points[selIdx]
-                val sx = xFor(selIdx)
-                val actualY = yFor(pt.cumulativeSpentMinor)
-
-                drawLine(
-                    color = colors.borderStrong,
-                    start = Offset(sx, padTop),
-                    end = Offset(sx, baseY),
-                    strokeWidth = 1.dp.toPx(),
-                    pathEffect = guideDash
-                )
-
-                if (hasTarget) {
-                    val targetY = yFor(pt.targetCumulativeMinor)
-                    drawCircle(
-                        color = colors.surfaceCard,
-                        radius = 4.dp.toPx(),
-                        center = Offset(sx, targetY)
-                    )
-                    drawCircle(
-                        color = colors.textSecondary,
-                        radius = 3.dp.toPx(),
-                        center = Offset(sx, targetY)
-                    )
-                }
-
-                drawCircle(
-                    color = colors.accent.copy(alpha = 0.24f),
-                    radius = 9.dp.toPx(),
-                    center = Offset(sx, actualY)
-                )
-                drawCircle(
-                    color = colors.surfaceCard,
-                    radius = 5.dp.toPx(),
-                    center = Offset(sx, actualY)
-                )
-                drawCircle(
-                    color = colors.accent,
-                    radius = 3.5.dp.toPx(),
-                    center = Offset(sx, actualY)
-                )
-            }
-        }
+        )
 
         Spacer(Modifier.height(6.dp))
 
@@ -1214,7 +1322,7 @@ fun SpendingPaceChart(
 
 /**
  * 6-month grouped bar chart comparing Debt Owed (negative) vs Total Savings (info)
- * with animated vertical gradient bars, tap-to-inspect pill, and legend dots.
+ * with animated eased vertical gradient bars, tap-to-inspect pill, and legend dots.
  */
 @Composable
 fun DebtSavingsTrendChart(
@@ -1226,16 +1334,28 @@ fun DebtSavingsTrendChart(
     val colors = WawartsThemeTokens.colors
     val haptics = LocalHapticFeedback.current
     var selectedIndex by remember(points) { mutableStateOf<Int?>(null) }
-    var animateTrigger by remember(points) { mutableStateOf(false) }
-    LaunchedEffect(points) { animateTrigger = true }
+    var animateTrigger by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { animateTrigger = true }
     val progress by animateFloatAsState(
         targetValue = if (animateTrigger) 1f else 0f,
-        animationSpec = tween(durationMillis = 580, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = CHART_REVEAL_MS, easing = FastOutSlowInEasing),
         label = "debtSavingsProgress"
     )
+    val guideDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
 
     val maxVal = remember(points) {
         points.maxOfOrNull { max(it.debtMinor, it.savingsMinor) }?.coerceAtLeast(100L) ?: 100L
+    }
+
+    val chartDescription = remember(points, maxVal, currencySymbol, hideBalances) {
+        if (points.isEmpty()) {
+            "Debt versus savings trend chart, no data"
+        } else {
+            val latest = points.last()
+            val debt = MoneyFormatter.formatCompact(latest.debtMinor, currencySymbol, hideBalances)
+            val save = MoneyFormatter.formatCompact(latest.savingsMinor, currencySymbol, hideBalances)
+            "Debt versus savings chart across ${points.size} months. Latest ${latest.label}: debt $debt, savings $save. Tap any month to inspect."
+        }
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -1243,16 +1363,17 @@ fun DebtSavingsTrendChart(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(28.dp),
+                .heightIn(min = 28.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (activePoint != null) {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .weight(1f, fill = false)
+                        .clip(RoundedCornerShape(WawartsRadius.Pill))
                         .background(colors.surfaceElevated)
-                        .border(1.dp, colors.borderStrong, RoundedCornerShape(999.dp))
+                        .border(1.dp, colors.borderStrong, RoundedCornerShape(WawartsRadius.Pill))
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1260,35 +1381,47 @@ fun DebtSavingsTrendChart(
                     Text(
                         text = activePoint.label,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.textPrimary
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Debt ${MoneyFormatter.formatCompact(activePoint.debtMinor, currencySymbol, hideBalances)}",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
+                            fontFeatureSettings = NumericFontFeatures
                         ),
-                        color = colors.negative
+                        color = colors.negative,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Save ${MoneyFormatter.formatCompact(activePoint.savingsMinor, currencySymbol, hideBalances)}",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
+                            fontFeatureSettings = NumericFontFeatures
                         ),
-                        color = colors.info
+                        color = colors.info,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             } else {
                 Text(
                     text = "Tap any month to inspect",
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.textTertiary
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = "Peak ${MoneyFormatter.formatCompact(maxVal, currencySymbol, hideBalances)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = colors.textTertiary
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = NumericFontFeatures),
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -1299,6 +1432,7 @@ fun DebtSavingsTrendChart(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(154.dp)
+                .semantics { contentDescription = chartDescription }
                 .pointerInput(points) {
                     detectTapGestures { offset ->
                         if (points.isEmpty()) return@detectTapGestures
@@ -1309,7 +1443,6 @@ fun DebtSavingsTrendChart(
                     }
                 }
         ) {
-            val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
             for (i in 0..2) {
                 val y = size.height * (i / 3f) + 6.dp.toPx()
                 drawLine(
@@ -1317,7 +1450,7 @@ fun DebtSavingsTrendChart(
                     start = Offset(0f, y),
                     end = Offset(size.width, y),
                     strokeWidth = 1.dp.toPx(),
-                    pathEffect = dashEffect
+                    pathEffect = guideDashEffect
                 )
             }
 
@@ -1346,11 +1479,10 @@ fun DebtSavingsTrendChart(
                     )
                 } else {
                     drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                colors.negative.copy(alpha = if (dimmed) 0.26f else if (isSelected) 1f else 0.94f),
-                                colors.negative.copy(alpha = if (dimmed) 0.10f else if (isSelected) 0.62f else 0.45f)
-                            ),
+                        brush = easedBarBrush(
+                            color = colors.negative,
+                            topAlpha = if (dimmed) 0.26f else if (isSelected) 1f else 0.94f,
+                            bottomAlpha = if (dimmed) 0.10f else if (isSelected) 0.62f else 0.45f,
                             startY = debtTop,
                             endY = size.height
                         ),
@@ -1373,11 +1505,10 @@ fun DebtSavingsTrendChart(
                     )
                 } else {
                     drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                colors.info.copy(alpha = if (dimmed) 0.24f else if (isSelected) 1f else 0.92f),
-                                colors.info.copy(alpha = if (dimmed) 0.10f else if (isSelected) 0.60f else 0.44f)
-                            ),
+                        brush = easedBarBrush(
+                            color = colors.info,
+                            topAlpha = if (dimmed) 0.24f else if (isSelected) 1f else 0.92f,
+                            bottomAlpha = if (dimmed) 0.10f else if (isSelected) 0.60f else 0.44f,
                             startY = saveTop,
                             endY = size.height
                         ),
@@ -1406,7 +1537,7 @@ fun DebtSavingsTrendChart(
                     Text(
                         text = pt.label,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                         ),
                         color = if (isSelected) colors.textPrimary else colors.textTertiary,
                         maxLines = 1

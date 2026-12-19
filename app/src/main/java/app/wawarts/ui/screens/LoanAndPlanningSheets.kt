@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,12 +42,12 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -66,6 +67,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.wawarts.domain.AccountType
 import app.wawarts.domain.AccountWithBalance
 import app.wawarts.domain.AppSettings
 import app.wawarts.domain.ChecklistItemKind
@@ -86,6 +88,11 @@ import app.wawarts.ui.components.StatusPill
 import app.wawarts.ui.components.SyncModalSheetStatusBar
 import app.wawarts.ui.components.TabularMoneyText
 import app.wawarts.ui.components.WawartsCard
+import app.wawarts.ui.components.WawartsConfirmDialog
+import app.wawarts.ui.components.wawartsInputColors
+import app.wawarts.ui.components.wawartsSwitchColors
+import app.wawarts.ui.theme.NumericFontFeatures
+import app.wawarts.ui.theme.WawartsRadius
 import app.wawarts.ui.theme.WawartsThemeTokens
 import java.time.Instant
 import java.time.LocalDate
@@ -164,11 +171,13 @@ fun LoanEditorSheet(
     ) -> Unit
 ) {
     val colors = WawartsThemeTokens.colors
+    val haptics = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val activeAccounts = remember(accounts) { accounts.filter { !it.isArchived } }
     val firstSpendableId = remember(activeAccounts) {
         activeAccounts.firstOrNull { it.includeInSpendable }?.id ?: activeAccounts.firstOrNull()?.id
     }
+    var submitted by remember { mutableStateOf(false) }
 
     var direction by remember { mutableStateOf(editing?.direction ?: initialDirection) }
     var counterpartyKind by remember {
@@ -246,13 +255,15 @@ fun LoanEditorSheet(
     } else {
         0
     }
+    val dueDateInvalid = dueDateText.isNotBlank() && DateFormatters.parseIsoDate(dueDateText) == null
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surfaceCard,
         contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = WawartsRadius.Sheet, topEnd = WawartsRadius.Sheet),
+        modifier = Modifier.statusBarsPadding()
     ) {
         SyncModalSheetStatusBar()
         Column(
@@ -332,8 +343,8 @@ fun LoanEditorSheet(
                         Text(if (counterpartyKind == LoanCounterpartyKind.PLATFORM) "e.g. SPayLater" else "e.g. Carlo")
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = wawartsTextFieldColors(),
+                    shape = RoundedCornerShape(WawartsRadius.Control),
+                    colors = wawartsInputColors(),
                     modifier = Modifier.weight(1.1f)
                 )
                 OutlinedTextField(
@@ -342,8 +353,8 @@ fun LoanEditorSheet(
                     label = { Text("Item / Label") },
                     placeholder = { Text("e.g. Headphones") },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = wawartsTextFieldColors(),
+                    shape = RoundedCornerShape(WawartsRadius.Control),
+                    colors = wawartsInputColors(),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -386,10 +397,10 @@ fun LoanEditorSheet(
                     label = { Text("Amount ($currencySymbol)") },
                     placeholder = { Text("0.00") },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = NumericFontFeatures),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = wawartsTextFieldColors(),
+                    shape = RoundedCornerShape(WawartsRadius.Control),
+                    colors = wawartsInputColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
             } else {
@@ -436,10 +447,10 @@ fun LoanEditorSheet(
                             label = { Text("Monthly ($currencySymbol)") },
                             placeholder = { Text("850") },
                             singleLine = true,
-                            textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = NumericFontFeatures),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = wawartsTextFieldColors(),
+                            shape = RoundedCornerShape(WawartsRadius.Control),
+                            colors = wawartsInputColors(),
                             modifier = Modifier.weight(1.3f)
                         )
                     } else {
@@ -449,10 +460,10 @@ fun LoanEditorSheet(
                             label = { Text("Total Payable ($currencySymbol)") },
                             placeholder = { Text("5100") },
                             singleLine = true,
-                            textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = NumericFontFeatures),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = wawartsTextFieldColors(),
+                            shape = RoundedCornerShape(WawartsRadius.Control),
+                            colors = wawartsInputColors(),
                             modifier = Modifier.weight(1.3f)
                         )
                     }
@@ -462,10 +473,10 @@ fun LoanEditorSheet(
                         label = { Text("Months") },
                         placeholder = { Text("6") },
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                        textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = NumericFontFeatures),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = wawartsTextFieldColors(),
+                        shape = RoundedCornerShape(WawartsRadius.Control),
+                        colors = wawartsInputColors(),
                         modifier = Modifier.weight(0.8f)
                     )
                 }
@@ -501,7 +512,7 @@ fun LoanEditorSheet(
                                 Text("Auto-Calculated Plan", style = MaterialTheme.typography.labelSmall, color = colors.textTertiary)
                                 Text(
                                     text = "$parsedMonths monthly payments",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = NumericFontFeatures),
                                     color = colors.textSecondary
                                 )
                             }
@@ -535,9 +546,10 @@ fun LoanEditorSheet(
                             Text("For mid-plan loans (e.g. 2 of 6 already paid) — records prior payments as tracking only.")
                         },
                         singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = NumericFontFeatures),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = wawartsTextFieldColors(),
+                        shape = RoundedCornerShape(WawartsRadius.Control),
+                        colors = wawartsInputColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -560,10 +572,10 @@ fun LoanEditorSheet(
                                 }
                                 showLoanDatePicker = false
                             }
-                        ) { Text("Select") }
+                        ) { Text("Select", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                     },
                     dismissButton = {
-                        TextButton(onClick = { showLoanDatePicker = false }) { Text("Cancel") }
+                        TextButton(onClick = { showLoanDatePicker = false }) { Text("Cancel", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                     }
                 ) {
                     DatePicker(state = pickerState)
@@ -580,6 +592,10 @@ fun LoanEditorSheet(
                     )
                 },
                 placeholder = { Text("e.g. 2026-12-15") },
+                isError = dueDateInvalid,
+                supportingText = if (dueDateInvalid) {
+                    { Text("Use YYYY-MM-DD or pick a date", color = colors.negative) }
+                } else null,
                 trailingIcon = {
                     IconButton(onClick = { showLoanDatePicker = true }) {
                         Icon(
@@ -590,8 +606,9 @@ fun LoanEditorSheet(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = wawartsTextFieldColors(),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = NumericFontFeatures),
+                shape = RoundedCornerShape(WawartsRadius.Control),
+                colors = wawartsInputColors(),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(6.dp))
@@ -694,10 +711,7 @@ fun LoanEditorSheet(
                     Switch(
                         checked = includeInPayday,
                         onCheckedChange = { includeInPayday = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.accentOn,
-                            checkedTrackColor = colors.accent
-                        )
+                        colors = wawartsSwitchColors()
                     )
                 }
 
@@ -717,9 +731,10 @@ fun LoanEditorSheet(
                             )
                         },
                         singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = NumericFontFeatures),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = wawartsTextFieldColors(),
+                        shape = RoundedCornerShape(WawartsRadius.Control),
+                        colors = wawartsInputColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -731,17 +746,20 @@ fun LoanEditorSheet(
                 onValueChange = { note = it },
                 label = { Text("Notes (optional)") },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = wawartsTextFieldColors(),
+                shape = RoundedCornerShape(WawartsRadius.Control),
+                colors = wawartsInputColors(),
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(Modifier.height(20.dp))
 
             val scheduleValid = repaymentType == LoanRepaymentType.LUMP_SUM || parsedMonths >= 2
-            val canSave = counterpartyName.isNotBlank() && computedPrincipalMinor > 0L && scheduleValid
+            val canSave = counterpartyName.isNotBlank() && computedPrincipalMinor > 0L && scheduleValid && !dueDateInvalid && !submitted
             Button(
                 onClick = {
+                    if (submitted) return@Button
+                    submitted = true
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     val dueDay = DateFormatters.parseIsoDate(dueDateText)
                     val plannedMinor = MoneyFormatter.parseToMinor(plannedPayText)?.takeIf { it > 0L }
                     val safeCount = if (repaymentType == LoanRepaymentType.INSTALLMENT) parsedMonths.coerceAtLeast(2) else 1
@@ -783,7 +801,7 @@ fun LoanEditorSheet(
                     onDismiss()
                 },
                 enabled = canSave,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(WawartsRadius.Button),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accent,
                     contentColor = colors.accentOn
@@ -794,7 +812,10 @@ fun LoanEditorSheet(
             ) {
                 Text(
                     text = if (editing == null) "Save Loan" else "Update Loan",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.height(14.dp))
@@ -852,6 +873,7 @@ fun StartPaydayFlowSheet(
     var alreadyReceived by remember { mutableStateOf(false) }
     var cycleStartDate by remember { mutableStateOf(today) }
     var note by remember { mutableStateOf("") }
+    var submitted by remember { mutableStateOf(false) }
 
     val initialDrafts = remember(state.stipendPlan, state.accounts) {
         FinanceEngine.buildPaydayAllocationDrafts(state.stipendPlan, state.accounts)
@@ -868,9 +890,13 @@ fun StartPaydayFlowSheet(
     }
 
     val incomeMinor = MoneyFormatter.parseToMinor(amountText) ?: 0L
+    val nextPaydayInvalid = nextPaydayText.isNotBlank() && DateFormatters.parseIsoDate(nextPaydayText) == null
     val reservedMinor = drafts.sumOf { d ->
         if (!d.included) 0L
-        else (MoneyFormatter.parseToMinor(draftAmountInputs[d.key].orEmpty()) ?: d.plannedAmountMinor).coerceAtLeast(0L)
+        else {
+            val raw = draftAmountInputs[d.key].orEmpty()
+            if (raw.isBlank()) 0L else (MoneyFormatter.parseToMinor(raw) ?: 0L).coerceAtLeast(0L)
+        }
     }
     val freeToSpendMinor = incomeMinor - reservedMinor
 
@@ -879,7 +905,8 @@ fun StartPaydayFlowSheet(
         sheetState = sheetState,
         containerColor = colors.surfaceCard,
         contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = WawartsRadius.Sheet, topEnd = WawartsRadius.Sheet),
+        modifier = Modifier.statusBarsPadding()
     ) {
         SyncModalSheetStatusBar()
         Column(
@@ -942,8 +969,8 @@ fun StartPaydayFlowSheet(
                         label = { Text("Cycle Name") },
                         placeholder = { Text("e.g. Dec Payday, Mid-Month Stipend") },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = wawartsTextFieldColors(),
+                        shape = RoundedCornerShape(WawartsRadius.Control),
+                        colors = wawartsInputColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -958,17 +985,17 @@ fun StartPaydayFlowSheet(
                         },
                         placeholder = { Text("0.00") },
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                        textStyle = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = NumericFontFeatures),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = wawartsTextFieldColors(),
+                        shape = RoundedCornerShape(WawartsRadius.Control),
+                        colors = wawartsInputColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(WawartsRadius.Control))
                             .background(colors.surfaceElevated.copy(alpha = 0.7f))
                             .clickable { alreadyReceived = !alreadyReceived }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -990,13 +1017,7 @@ fun StartPaydayFlowSheet(
                         Switch(
                             checked = alreadyReceived,
                             onCheckedChange = { alreadyReceived = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = colors.accentOn,
-                                checkedTrackColor = colors.accent,
-                                uncheckedThumbColor = colors.textSecondary,
-                                uncheckedTrackColor = colors.surfaceCard,
-                                uncheckedBorderColor = colors.borderStrong
-                            )
+                            colors = wawartsSwitchColors()
                         )
                     }
 
@@ -1079,6 +1100,10 @@ fun StartPaydayFlowSheet(
                             onValueChange = { nextPaydayText = it },
                             label = { Text("Expected Next Payday (YYYY-MM-DD)") },
                             placeholder = { Text("e.g. 2027-01-15") },
+                            isError = nextPaydayInvalid,
+                            supportingText = if (nextPaydayInvalid) {
+                                { Text("Use YYYY-MM-DD or pick a date", color = colors.negative) }
+                            } else null,
                             trailingIcon = {
                                 IconButton(onClick = { showPaydayDatePicker = true }) {
                                     Icon(
@@ -1089,8 +1114,9 @@ fun StartPaydayFlowSheet(
                                 }
                             },
                             singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = wawartsTextFieldColors(),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = NumericFontFeatures),
+                            shape = RoundedCornerShape(WawartsRadius.Control),
+                            colors = wawartsInputColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(6.dp))
@@ -1121,8 +1147,8 @@ fun StartPaydayFlowSheet(
                         label = { Text("Note (optional)") },
                         placeholder = { Text("e.g. Salary, Scholarship stipend") },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = wawartsTextFieldColors(),
+                        shape = RoundedCornerShape(WawartsRadius.Control),
+                        colors = wawartsInputColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -1136,8 +1162,8 @@ fun StartPaydayFlowSheet(
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         step = 2
                     },
-                    enabled = incomeMinor > 0L && (alreadyReceived || selectedAccountId != 0L),
-                    shape = RoundedCornerShape(14.dp),
+                    enabled = incomeMinor > 0L && !nextPaydayInvalid && (alreadyReceived || selectedAccountId != 0L),
+                    shape = RoundedCornerShape(WawartsRadius.Button),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
                         contentColor = colors.accentOn
@@ -1148,7 +1174,10 @@ fun StartPaydayFlowSheet(
                 ) {
                     Text(
                         text = "Review Allocations",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(Modifier.height(14.dp))
@@ -1231,17 +1260,17 @@ fun StartPaydayFlowSheet(
                                             value = draftAmountInputs[draft.key].orEmpty(),
                                             onValueChange = { raw ->
                                                 draftAmountInputs[draft.key] = raw
-                                                val parsed = MoneyFormatter.parseToMinor(raw)
+                                                val parsed = if (raw.isBlank()) 0L else MoneyFormatter.parseToMinor(raw)
                                                 if (parsed != null) {
                                                     drafts[idx] = draft.copy(plannedAmountMinor = parsed)
                                                 }
                                             },
                                             prefix = { Text(sym, style = MaterialTheme.typography.labelMedium) },
                                             singleLine = true,
-                                            textStyle = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                            textStyle = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = NumericFontFeatures),
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = wawartsTextFieldColors(),
+                                            shape = RoundedCornerShape(WawartsRadius.Chip),
+                                            colors = wawartsInputColors(),
                                             modifier = Modifier.width(118.dp)
                                         )
                                     } else {
@@ -1329,18 +1358,27 @@ fun StartPaydayFlowSheet(
                 ) {
                     OutlinedButton(
                         onClick = { step = 1 },
-                        shape = RoundedCornerShape(14.dp),
+                        enabled = !submitted,
+                        shape = RoundedCornerShape(WawartsRadius.Button),
                         border = BorderStroke(1.dp, colors.borderStrong),
                         modifier = Modifier.height(50.dp)
                     ) {
-                        Text("Back", color = colors.textSecondary)
+                        Text(
+                            text = "Back",
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     Button(
                         onClick = {
+                            if (submitted) return@Button
+                            submitted = true
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             val finalDrafts = drafts.map { d ->
-                                val parsed = MoneyFormatter.parseToMinor(draftAmountInputs[d.key].orEmpty())
-                                    ?: d.plannedAmountMinor
+                                val raw = draftAmountInputs[d.key].orEmpty()
+                                val parsed = if (raw.isBlank()) 0L else (MoneyFormatter.parseToMinor(raw) ?: 0L)
                                 d.copy(plannedAmountMinor = parsed.coerceAtLeast(0L))
                             }
                             val nextEpoch = DateFormatters.parseIsoDate(nextPaydayText)
@@ -1362,8 +1400,8 @@ fun StartPaydayFlowSheet(
                             )
                             onDismiss()
                         },
-                        enabled = incomeMinor > 0L && (alreadyReceived || selectedAccountId != 0L),
-                        shape = RoundedCornerShape(14.dp),
+                        enabled = !submitted && incomeMinor > 0L && !nextPaydayInvalid && (alreadyReceived || selectedAccountId != 0L),
+                        shape = RoundedCornerShape(WawartsRadius.Button),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accent,
                             contentColor = colors.accentOn
@@ -1374,7 +1412,10 @@ fun StartPaydayFlowSheet(
                     ) {
                         Text(
                             text = "Lock Payday Checklist",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -1392,7 +1433,7 @@ fun ChecklistCheckOffSheet(
     defaultAccountId: Long?,
     currencySymbol: String,
     onDismiss: () -> Unit,
-    onConfirm: (fromAccountId: Long?, actualAmountMinor: Long, transferFeeMinor: Long, note: String) -> Unit
+    onConfirm: (fromAccountId: Long?, actualAmountMinor: Long, transferFeeMinor: Long, note: String, overrideTargetAccountId: Long?) -> Unit
 ) {
     val colors = WawartsThemeTokens.colors
     val haptics = LocalHapticFeedback.current
@@ -1416,15 +1457,40 @@ fun ChecklistCheckOffSheet(
                 ?: sourceAccounts.firstOrNull()?.id
         )
     }
+    var overrideTargetAccountId by remember {
+        mutableStateOf<Long?>(
+            if (item.kind == ChecklistItemKind.SAVINGS && item.targetAccountId == null) {
+                accounts.firstOrNull { !it.isArchived && it.type == AccountType.SAVINGS && it.id != selectedAccountId }?.id
+            } else {
+                null
+            }
+        )
+    }
+    LaunchedEffect(selectedAccountId) {
+        if (item.kind == ChecklistItemKind.SAVINGS && item.targetAccountId == null &&
+            overrideTargetAccountId != null && overrideTargetAccountId == selectedAccountId
+        ) {
+            overrideTargetAccountId = accounts.firstOrNull {
+                !it.isArchived && it.type == AccountType.SAVINGS && it.id != selectedAccountId
+            }?.id
+        }
+    }
+    val destinationAccounts = remember(accounts, selectedAccountId) {
+        accounts
+            .filter { !it.isArchived && it.id != selectedAccountId }
+            .sortedByDescending { it.type == AccountType.SAVINGS }
+    }
     var feeText by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var submitted by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surfaceCard,
         contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = WawartsRadius.Sheet, topEnd = WawartsRadius.Sheet),
+        modifier = Modifier.statusBarsPadding()
     ) {
         SyncModalSheetStatusBar()
         Column(
@@ -1457,7 +1523,7 @@ fun ChecklistCheckOffSheet(
                         append(" · To ${item.targetAccountName}")
                     }
                 },
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = NumericFontFeatures),
                 color = colors.textSecondary
             )
 
@@ -1468,10 +1534,10 @@ fun ChecklistCheckOffSheet(
                 onValueChange = { amountText = it },
                 label = { Text("Actual Amount ($currencySymbol)") },
                 singleLine = true,
-                textStyle = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                textStyle = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = NumericFontFeatures),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                shape = RoundedCornerShape(12.dp),
-                colors = wawartsTextFieldColors(),
+                shape = RoundedCornerShape(WawartsRadius.Control),
+                colors = wawartsInputColors(),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -1507,6 +1573,45 @@ fun ChecklistCheckOffSheet(
                 }
             }
 
+            if (item.kind == ChecklistItemKind.SAVINGS && item.targetAccountId == null) {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "Destination Savings / Wallet",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textSecondary
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SelectablePill(
+                        label = "Tracking only",
+                        selected = overrideTargetAccountId == null,
+                        tint = colors.warning,
+                        onClick = { overrideTargetAccountId = null }
+                    )
+                    destinationAccounts.forEach { acc ->
+                        SelectablePill(
+                            label = acc.name,
+                            selected = overrideTargetAccountId == acc.id,
+                            tint = Color(acc.colorHex),
+                            onClick = { overrideTargetAccountId = acc.id }
+                        )
+                    }
+                }
+                if (overrideTargetAccountId == null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Tracking only (no destination wallet)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textTertiary
+                    )
+                }
+            }
+
             if (item.kind == ChecklistItemKind.SAVINGS) {
                 Spacer(Modifier.height(14.dp))
                 OutlinedTextField(
@@ -1515,10 +1620,10 @@ fun ChecklistCheckOffSheet(
                     label = { Text("Transfer Fee ($currencySymbol, optional)") },
                     placeholder = { Text("0") },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = NumericFontFeatures),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = wawartsTextFieldColors(),
+                    shape = RoundedCornerShape(WawartsRadius.Control),
+                    colors = wawartsInputColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(6.dp))
@@ -1541,8 +1646,8 @@ fun ChecklistCheckOffSheet(
                 onValueChange = { note = it },
                 label = { Text("Note (optional)") },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = wawartsTextFieldColors(),
+                shape = RoundedCornerShape(WawartsRadius.Control),
+                colors = wawartsInputColors(),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -1552,15 +1657,28 @@ fun ChecklistCheckOffSheet(
             val parsedFee = if (item.kind == ChecklistItemKind.SAVINGS) {
                 (MoneyFormatter.parseToMinor(feeText) ?: 0L).coerceAtLeast(0L)
             } else 0L
+            val effectiveTargetId = if (item.kind == ChecklistItemKind.SAVINGS && item.targetAccountId == null) {
+                overrideTargetAccountId
+            } else {
+                null
+            }
+            val accountValid = when (item.kind) {
+                ChecklistItemKind.LOAN_GROUP -> true
+                ChecklistItemKind.RECURRING_BILL -> selectedAccountId != null
+                ChecklistItemKind.SAVINGS -> selectedAccountId != null &&
+                    (item.targetAccountId ?: overrideTargetAccountId) != selectedAccountId
+            }
 
             Button(
                 onClick = {
+                    if (submitted) return@Button
+                    submitted = true
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onConfirm(selectedAccountId, parsedActual, parsedFee, note.trim())
+                    onConfirm(selectedAccountId, parsedActual, parsedFee, note.trim(), effectiveTargetId)
                     onDismiss()
                 },
-                enabled = parsedActual > 0L,
-                shape = RoundedCornerShape(14.dp),
+                enabled = !submitted && parsedActual > 0L && accountValid,
+                shape = RoundedCornerShape(WawartsRadius.Button),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accent,
                     contentColor = colors.accentOn
@@ -1571,7 +1689,10 @@ fun ChecklistCheckOffSheet(
             ) {
                 Text(
                     text = "Mark Paid",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.height(14.dp))
@@ -1591,6 +1712,7 @@ fun LoanRepaymentSheet(
     onConfirmGroup: (loans: List<LoanWithProgress>, accountId: Long?, note: String) -> Unit
 ) {
     val colors = WawartsThemeTokens.colors
+    val haptics = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val activeAccounts = remember(accounts) { accounts.filter { !it.isArchived } }
 
@@ -1606,13 +1728,15 @@ fun LoanRepaymentSheet(
         mutableStateOf<Long?>(activeAccounts.firstOrNull { it.includeInSpendable }?.id)
     }
     var note by remember { mutableStateOf("") }
+    var submitted by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surfaceCard,
         contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = WawartsRadius.Sheet, topEnd = WawartsRadius.Sheet),
+        modifier = Modifier.statusBarsPadding()
     ) {
         SyncModalSheetStatusBar()
         Column(
@@ -1645,7 +1769,7 @@ fun LoanRepaymentSheet(
                 } else {
                     ""
                 },
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = NumericFontFeatures),
                 color = colors.textSecondary
             )
 
@@ -1657,10 +1781,10 @@ fun LoanRepaymentSheet(
                     onValueChange = { amountText = it },
                     label = { Text("Payment Amount ($currencySymbol)") },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                    textStyle = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = NumericFontFeatures),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = wawartsTextFieldColors(),
+                    shape = RoundedCornerShape(WawartsRadius.Control),
+                    colors = wawartsInputColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
@@ -1741,8 +1865,8 @@ fun LoanRepaymentSheet(
                 onValueChange = { note = it },
                 label = { Text("Note (optional)") },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = wawartsTextFieldColors(),
+                shape = RoundedCornerShape(WawartsRadius.Control),
+                colors = wawartsInputColors(),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -1750,6 +1874,9 @@ fun LoanRepaymentSheet(
             val parsedAmt = MoneyFormatter.parseToMinor(amountText) ?: 0L
             Button(
                 onClick = {
+                    if (submitted) return@Button
+                    submitted = true
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     if (group != null) {
                         onConfirmGroup(group.loans, selectedAccountId, note)
                     } else if (loan != null && parsedAmt > 0L) {
@@ -1757,8 +1884,8 @@ fun LoanRepaymentSheet(
                     }
                     onDismiss()
                 },
-                enabled = isGroup || parsedAmt > 0L,
-                shape = RoundedCornerShape(14.dp),
+                enabled = !submitted && (isGroup || parsedAmt > 0L),
+                shape = RoundedCornerShape(WawartsRadius.Button),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accent,
                     contentColor = colors.accentOn
@@ -1768,8 +1895,11 @@ fun LoanRepaymentSheet(
                     .height(50.dp)
             ) {
                 Text(
-                    text = if (isBorrowed) "Confirm Payment" else "Confirm Repayment Received",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                    text = if (isBorrowed) "Confirm Payment" else "Confirm Repaid",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.height(14.dp))
@@ -1793,13 +1923,30 @@ fun LoanDetailSheet(
     val isBorrowed = loan.direction == LoanDirection.BORROWED
     val isInstallment = loan.repaymentType == LoanRepaymentType.INSTALLMENT
     val dueInfo = if (!loan.isSettled) DateFormatters.dueBadgeText(loan.dueDateEpochDay) else null
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    if (showDeleteConfirm) {
+        WawartsConfirmDialog(
+            title = "Delete Loan?",
+            message = "This permanently deletes this loan and its repayment history.",
+            confirmLabel = "Delete Loan",
+            isDestructive = true,
+            onConfirm = {
+                showDeleteConfirm = false
+                onDelete()
+                onDismiss()
+            },
+            onDismiss = { showDeleteConfirm = false }
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surfaceCard,
         contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = WawartsRadius.Sheet, topEnd = WawartsRadius.Sheet),
+        modifier = Modifier.statusBarsPadding()
     ) {
         SyncModalSheetStatusBar()
         Column(
@@ -1815,16 +1962,27 @@ fun LoanDetailSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(loan.counterpartyName, style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        text = loan.counterpartyName,
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     if (loan.title.isNotBlank()) {
-                        Text(loan.title, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                        Text(
+                            text = loan.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 Row {
                     IconButton(onClick = { onDismiss(); onEdit() }) {
                         Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = colors.textSecondary)
                     }
-                    IconButton(onClick = { onDelete(); onDismiss() }) {
+                    IconButton(onClick = { showDeleteConfirm = true }) {
                         Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = colors.negative)
                     }
                 }
@@ -1874,13 +2032,13 @@ fun LoanDetailSheet(
                             text = "${loan.installmentsPaid} of $safeTotal installments paid",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum"
+                                fontFeatureSettings = NumericFontFeatures
                             ),
                             color = colors.info
                         )
                         Text(
                             text = "${MoneyFormatter.format(perMo, currencySymbol, hideBalances, false)}/mo",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = NumericFontFeatures),
                             color = colors.textSecondary
                         )
                     }
@@ -1889,14 +2047,14 @@ fun LoanDetailSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(RoundedCornerShape(WawartsRadius.Pill))
                             .background(colors.surfaceCard)
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(instProgress)
                                 .height(6.dp)
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(RoundedCornerShape(WawartsRadius.Pill))
                                 .background(if (loan.isSettled) colors.positive else colors.info)
                         )
                     }
@@ -1922,7 +2080,7 @@ fun LoanDetailSheet(
                 Spacer(Modifier.height(14.dp))
                 Button(
                     onClick = { onDismiss(); onRecordPayment() },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(WawartsRadius.Button),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
                         contentColor = colors.accentOn
@@ -1932,8 +2090,11 @@ fun LoanDetailSheet(
                         .height(46.dp)
                 ) {
                     Text(
-                        text = if (isBorrowed) "Record Payment" else "Record Repayment Received",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        text = if (isBorrowed) "Record Payment" else "Log Repayment",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1958,12 +2119,16 @@ fun LoanDetailSheet(
                             Text(
                                 text = pay.note.ifBlank { if (isBorrowed) "Payment" else "Repayment" },
                                 style = MaterialTheme.typography.titleSmall,
-                                color = colors.textPrimary
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${DateFormatters.formatDayHeader(d)} · ${pay.accountName ?: "Tracking only"}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colors.textTertiary
+                                color = colors.textTertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         TabularMoneyText(
@@ -1995,18 +2160,21 @@ fun BudgetEditorSheet(
     val colors = WawartsThemeTokens.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var text by remember { mutableStateOf(MoneyFormatter.minorToInputString(currentBudgetMinor)) }
+    var submitted by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surfaceCard,
         contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = WawartsRadius.Sheet, topEnd = WawartsRadius.Sheet),
+        modifier = Modifier.statusBarsPadding()
     ) {
         SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .imePadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 10.dp)
@@ -2014,7 +2182,7 @@ fun BudgetEditorSheet(
             Text("Monthly Spending Budget", style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Your Home screen caps 'Left to Spend' by this monthly limit and your actual liquid wallet balances.",
+                text = "Your Home screen caps “Left to Spend” by this monthly limit and your actual liquid wallet balances.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
@@ -2025,33 +2193,55 @@ fun BudgetEditorSheet(
                 label = { Text("Monthly Budget ($currencySymbol)") },
                 placeholder = { Text("Leave blank to use wallet balance") },
                 singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = NumericFontFeatures),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                shape = RoundedCornerShape(12.dp),
-                colors = wawartsTextFieldColors(),
+                shape = RoundedCornerShape(WawartsRadius.Control),
+                colors = wawartsInputColors(),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (currentBudgetMinor > 0L) {
                     OutlinedButton(
-                        onClick = { onSave(0L); onDismiss() },
-                        shape = RoundedCornerShape(12.dp),
+                        onClick = {
+                            if (submitted) return@OutlinedButton
+                            submitted = true
+                            onSave(0L)
+                            onDismiss()
+                        },
+                        enabled = !submitted,
+                        shape = RoundedCornerShape(WawartsRadius.Button),
                         border = BorderStroke(1.dp, colors.borderStrong),
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Text("Clear", color = colors.textSecondary)
+                        Text(
+                            text = "Clear",
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 Button(
                     onClick = {
+                        if (submitted) return@Button
+                        submitted = true
                         onSave(MoneyFormatter.parseToMinor(text) ?: 0L)
                         onDismiss()
                     },
-                    shape = RoundedCornerShape(12.dp),
+                    enabled = !submitted,
+                    shape = RoundedCornerShape(WawartsRadius.Button),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentOn),
                     modifier = Modifier.weight(1f).height(48.dp)
                 ) {
-                    Text("Save Budget", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                    Text(
+                        text = "Save Budget",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -2076,18 +2266,21 @@ fun PaydayPlanConfigSheet(
     var paydayModeEnabled by remember(settings.paydayChecklistEnabled) {
         mutableStateOf(settings.paydayChecklistEnabled)
     }
+    var submitted by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surfaceCard,
         contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = WawartsRadius.Sheet, topEnd = WawartsRadius.Sheet),
+        modifier = Modifier.statusBarsPadding()
     ) {
         SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .imePadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 10.dp)
@@ -2107,9 +2300,10 @@ fun PaydayPlanConfigSheet(
                 label = { Text("Expected Monthly Income ($sym)") },
                 placeholder = { Text("e.g. 10000") },
                 singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = NumericFontFeatures),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                shape = RoundedCornerShape(12.dp),
-                colors = wawartsTextFieldColors(),
+                shape = RoundedCornerShape(WawartsRadius.Control),
+                colors = wawartsInputColors(),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(12.dp))
@@ -2120,9 +2314,10 @@ fun PaydayPlanConfigSheet(
                     label = { Text("Planned Savings ($sym)") },
                     placeholder = { Text("e.g. 2000") },
                     singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = NumericFontFeatures),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = wawartsTextFieldColors(),
+                    shape = RoundedCornerShape(WawartsRadius.Control),
+                    colors = wawartsInputColors(),
                     modifier = Modifier.weight(1.5f)
                 )
                 OutlinedTextField(
@@ -2131,9 +2326,10 @@ fun PaydayPlanConfigSheet(
                     label = { Text("Payday") },
                     placeholder = { Text("1-28") },
                     singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = NumericFontFeatures),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = wawartsTextFieldColors(),
+                    shape = RoundedCornerShape(WawartsRadius.Control),
+                    colors = wawartsInputColors(),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -2141,7 +2337,7 @@ fun PaydayPlanConfigSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(WawartsRadius.Control))
                     .background(colors.surfaceElevated.copy(alpha = 0.7f))
                     .clickable {
                         paydayModeEnabled = !paydayModeEnabled
@@ -2169,18 +2365,14 @@ fun PaydayPlanConfigSheet(
                         paydayModeEnabled = it
                         onTogglePaydayChecklist(it)
                     },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.accentOn,
-                        checkedTrackColor = colors.accent,
-                        uncheckedThumbColor = colors.textSecondary,
-                        uncheckedTrackColor = colors.surfaceCard,
-                        uncheckedBorderColor = colors.borderStrong
-                    )
+                    colors = wawartsSwitchColors()
                 )
             }
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = {
+                    if (submitted) return@Button
+                    submitted = true
                     onSave(
                         MoneyFormatter.parseToMinor(incomeText) ?: 0L,
                         dayText.toIntOrNull()?.coerceIn(1, 28) ?: 1,
@@ -2188,11 +2380,18 @@ fun PaydayPlanConfigSheet(
                     )
                     onDismiss()
                 },
-                shape = RoundedCornerShape(12.dp),
+                enabled = !submitted,
+                shape = RoundedCornerShape(WawartsRadius.Button),
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentOn),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
-                Text("Save Plan", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                Text(
+                    text = "Save Plan",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             Spacer(Modifier.height(14.dp))
         }
@@ -2217,18 +2416,21 @@ fun RecordIncomeSheet(
         mutableStateOf(activeAccounts.firstOrNull { it.includeInSpendable }?.id ?: activeAccounts.firstOrNull()?.id ?: 0L)
     }
     var note by remember { mutableStateOf("Monthly Income") }
+    var submitted by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surfaceCard,
         contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = WawartsRadius.Sheet, topEnd = WawartsRadius.Sheet),
+        modifier = Modifier.statusBarsPadding()
     ) {
         SyncModalSheetStatusBar()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .imePadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 10.dp)
@@ -2246,9 +2448,10 @@ fun RecordIncomeSheet(
                 onValueChange = { amountText = it },
                 label = { Text("Amount ($currencySymbol)") },
                 singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = NumericFontFeatures),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                shape = RoundedCornerShape(12.dp),
-                colors = wawartsTextFieldColors(),
+                shape = RoundedCornerShape(WawartsRadius.Control),
+                colors = wawartsInputColors(),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(12.dp))
@@ -2273,25 +2476,33 @@ fun RecordIncomeSheet(
                 onValueChange = { note = it },
                 label = { Text("Label / Source") },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = wawartsTextFieldColors(),
+                shape = RoundedCornerShape(WawartsRadius.Control),
+                colors = wawartsInputColors(),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(18.dp))
             val amt = MoneyFormatter.parseToMinor(amountText) ?: 0L
             Button(
                 onClick = {
+                    if (submitted) return@Button
                     if (amt > 0L && accountId != 0L) {
+                        submitted = true
                         onConfirm(amt, accountId, note)
                         onDismiss()
                     }
                 },
-                enabled = amt > 0L && accountId != 0L,
-                shape = RoundedCornerShape(12.dp),
+                enabled = !submitted && amt > 0L && accountId != 0L,
+                shape = RoundedCornerShape(WawartsRadius.Button),
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentOn),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
-                Text("Add Income", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                Text(
+                    text = "Add Income",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             Spacer(Modifier.height(14.dp))
         }

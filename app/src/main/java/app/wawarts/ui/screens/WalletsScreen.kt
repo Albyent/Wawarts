@@ -9,9 +9,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
@@ -60,7 +64,10 @@ import app.wawarts.ui.components.SectionHeader
 import app.wawarts.ui.components.TabularMoneyText
 import app.wawarts.ui.components.WawartsCard
 import app.wawarts.ui.components.WawartsIcons
+import app.wawarts.ui.theme.NumericFontFeatures
+import app.wawarts.ui.theme.WawartsRadius
 import app.wawarts.ui.theme.WawartsThemeTokens
+import app.wawarts.ui.theme.legibleColorOnSurface
 import kotlin.math.abs
 
 @Composable
@@ -91,15 +98,17 @@ fun WalletsScreen(
     val hasSpendableGroup = ewalletAccounts.isNotEmpty() || bankAccounts.isNotEmpty() || cashAccounts.isNotEmpty()
     val activeBillsCount = remember(state.recurringBills) { state.recurringBills.count { it.isActive } }
 
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 104.dp + navBottom),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Screen Header
-        item {
+        item(contentType = "header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -107,21 +116,28 @@ fun WalletsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Wallets & Savings",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = colors.textPrimary
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${active.size} active account${if (active.size == 1) "" else "s"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFeatureSettings = NumericFontFeatures
+                        ),
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(Modifier.width(10.dp))
                 Button(
                     onClick = { onAddAccount(null) },
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(WawartsRadius.Pill),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
                         contentColor = colors.accentOn
@@ -130,22 +146,31 @@ fun WalletsScreen(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Add", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                    Text(
+                        text = "Wallet",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
 
         // Net Worth / Spendable vs Savings Hero Card + Quick Action Row
-        item {
+        item(contentType = "hero_card") {
             WawartsCard(
                 luminousHero = true,
                 accentGlowColor = colors.info,
-                cornerRadius = 24.dp,
+                cornerRadius = WawartsRadius.Hero,
                 padding = PaddingValues(20.dp)
             ) {
                 Text(
                     text = "TOTAL NET WORTH",
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.1.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
                     color = colors.textSecondary
                 )
                 Spacer(Modifier.height(6.dp))
@@ -236,7 +261,7 @@ fun WalletsScreen(
         }
 
         if (active.isEmpty()) {
-            item {
+            item(contentType = "empty_state") {
                 EmptyStateCard(
                     icon = Icons.Rounded.AccountBalanceWallet,
                     title = "Add your wallets & banks",
@@ -249,7 +274,7 @@ fun WalletsScreen(
 
         // Spendable Wallets Section (E-Wallets, Banks, Cash)
         if (hasSpendableGroup) {
-            item {
+            item(contentType = "section_header") {
                 Spacer(Modifier.height(2.dp))
                 Row(
                     modifier = Modifier
@@ -261,8 +286,12 @@ fun WalletsScreen(
                     Text(
                         text = "Spendable Wallets",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = colors.textPrimary
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    Spacer(Modifier.width(8.dp))
                     SubtotalPill(
                         amountMinor = ov.spendableCashMinor,
                         symbol = sym,
@@ -273,10 +302,10 @@ fun WalletsScreen(
             }
 
             if (ewalletAccounts.isNotEmpty()) {
-                item {
+                item(contentType = "subgroup_header") {
                     SubgroupHeader(title = "E-Wallets")
                 }
-                items(ewalletAccounts, key = { it.id }) { acc ->
+                items(ewalletAccounts, key = { it.id }, contentType = { "standard_account" }) { acc ->
                     StandardAccountCard(
                         account = acc,
                         symbol = sym,
@@ -288,10 +317,10 @@ fun WalletsScreen(
             }
 
             if (bankAccounts.isNotEmpty()) {
-                item {
+                item(contentType = "subgroup_header") {
                     SubgroupHeader(title = "Banks")
                 }
-                items(bankAccounts, key = { it.id }) { acc ->
+                items(bankAccounts, key = { it.id }, contentType = { "standard_account" }) { acc ->
                     StandardAccountCard(
                         account = acc,
                         symbol = sym,
@@ -303,10 +332,10 @@ fun WalletsScreen(
             }
 
             if (cashAccounts.isNotEmpty()) {
-                item {
+                item(contentType = "subgroup_header") {
                     SubgroupHeader(title = "Cash")
                 }
-                items(cashAccounts, key = { it.id }) { acc ->
+                items(cashAccounts, key = { it.id }, contentType = { "standard_account" }) { acc ->
                     StandardAccountCard(
                         account = acc,
                         symbol = sym,
@@ -320,7 +349,7 @@ fun WalletsScreen(
 
         // Savings Pockets Section (Collapsible & Grouped by InstitutionSavingsGroup)
         if (savingsAccounts.isNotEmpty()) {
-            item {
+            item(contentType = "section_header") {
                 Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier
@@ -330,13 +359,17 @@ fun WalletsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = "Savings Pockets",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = colors.textPrimary
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         SubtotalPill(
                             amountMinor = ov.totalSavingsMinor,
@@ -345,11 +378,15 @@ fun WalletsScreen(
                             tint = colors.info
                         )
                     }
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = if (showSavingsPockets) "Hide" else "Show",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.textTertiary,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier
+                            .offset(x = 6.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { showSavingsPockets = !showSavingsPockets }
                             .padding(horizontal = 6.dp, vertical = 4.dp)
@@ -374,7 +411,7 @@ fun WalletsScreen(
 
                 groupsToRender.forEach { group ->
                     if (group.pockets.size >= 2) {
-                        item(key = "inst_hdr_${group.institutionName}") {
+                        item(key = "inst_hdr_${group.institutionName}", contentType = "institution_header") {
                             InstitutionSubtotalHeader(
                                 group = group,
                                 symbol = sym,
@@ -382,7 +419,7 @@ fun WalletsScreen(
                             )
                         }
                     }
-                    items(group.pockets, key = { it.id }) { acc ->
+                    items(group.pockets, key = { it.id }, contentType = { "savings_pocket" }) { acc ->
                         SavingsPocketCard(
                             account = acc,
                             symbol = sym,
@@ -398,14 +435,14 @@ fun WalletsScreen(
 
         // Credit Cards Section
         if (cardAccounts.isNotEmpty()) {
-            item {
+            item(contentType = "section_header") {
                 Spacer(Modifier.height(4.dp))
                 SectionHeader(
                     title = "Credit Cards",
                     modifier = Modifier.padding(horizontal = 2.dp)
                 )
             }
-            items(cardAccounts, key = { it.id }) { acc ->
+            items(cardAccounts, key = { it.id }, contentType = { "credit_card" }) { acc ->
                 CreditCardAccountCard(
                     account = acc,
                     symbol = sym,
@@ -419,14 +456,14 @@ fun WalletsScreen(
 
         // Archived Section
         if (archived.isNotEmpty()) {
-            item {
+            item(contentType = "section_header") {
                 Spacer(Modifier.height(4.dp))
                 SectionHeader(
                     title = "Archived",
                     modifier = Modifier.padding(horizontal = 2.dp)
                 )
             }
-            items(archived, key = { it.id }) { acc ->
+            items(archived, key = { it.id }, contentType = { "standard_account" }) { acc ->
                 StandardAccountCard(
                     account = acc,
                     symbol = sym,
@@ -486,7 +523,7 @@ private fun HeroQuickActionTile(
                 Spacer(Modifier.width(6.dp))
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(RoundedCornerShape(WawartsRadius.Pill))
                         .background(tint.copy(alpha = if (colors.isDark) 0.22f else 0.14f))
                         .padding(horizontal = 6.dp, vertical = 1.dp),
                     contentAlignment = Alignment.Center
@@ -496,9 +533,9 @@ private fun HeroQuickActionTile(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum"
+                            fontFeatureSettings = NumericFontFeatures
                         ),
-                        color = tint
+                        color = legibleColorOnSurface(tint, colors.isDark)
                     )
                 }
             }
@@ -516,7 +553,7 @@ private fun SubtotalPill(
     val colors = WawartsThemeTokens.colors
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(RoundedCornerShape(WawartsRadius.Pill))
             .background(tint.copy(alpha = if (colors.isDark) 0.15f else 0.11f))
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
@@ -524,10 +561,11 @@ private fun SubtotalPill(
             text = MoneyFormatter.format(amountMinor, symbol, hide, showDecimalsIfZero = false),
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
-                fontFeatureSettings = "tnum"
+                fontFeatureSettings = NumericFontFeatures
             ),
-            color = tint,
-            maxLines = 1
+            color = legibleColorOnSurface(tint, colors.isDark),
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -540,7 +578,7 @@ private fun SubgroupHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 2.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -567,7 +605,7 @@ private fun InstitutionSubtotalHeader(
     }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(WawartsRadius.Control),
         color = colors.infoSoft,
         border = if (colors.isDark) BorderStroke(1.dp, colors.info.copy(alpha = 0.25f)) else null,
         modifier = Modifier.fillMaxWidth()
@@ -594,7 +632,7 @@ private fun InstitutionSubtotalHeader(
                     text = "${group.institutionName} · $formattedTotal across ${group.pockets.size} pockets",
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum"
+                        fontFeatureSettings = NumericFontFeatures
                     ),
                     color = colors.info,
                     maxLines = 1,
@@ -607,7 +645,7 @@ private fun InstitutionSubtotalHeader(
                     text = "$goalPct%",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum"
+                        fontFeatureSettings = NumericFontFeatures
                     ),
                     color = colors.info
                 )
@@ -624,63 +662,42 @@ private fun CardQuickActionChip(
     onClick: () -> Unit
 ) {
     val colors = WawartsThemeTokens.colors
-    val shape = RoundedCornerShape(9.dp)
+    val contentTint = legibleColorOnSurface(tint, colors.isDark)
+    val shape = RoundedCornerShape(WawartsRadius.Chip)
     Surface(
         shape = shape,
         color = tint.copy(alpha = if (colors.isDark) 0.14f else 0.10f),
         modifier = Modifier
+            .heightIn(min = 34.dp)
             .clip(shape)
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(13.dp)
+                contentDescription = null,
+                tint = contentTint,
+                modifier = Modifier.size(14.dp)
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = tint,
-                maxLines = 1
+                color = contentTint,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
-@Composable
-private fun CompactCardIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    tint: Color,
-    onClick: () -> Unit
-) {
-    val colors = WawartsThemeTokens.colors
-    val shape = RoundedCornerShape(9.dp)
-    Surface(
-        shape = shape,
-        color = colors.surfaceElevated,
-        border = if (colors.isDark) BorderStroke(1.dp, colors.border) else null,
-        modifier = Modifier
-            .size(30.dp)
-            .clip(shape)
-            .clickable(onClick = onClick)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = tint,
-                modifier = Modifier.size(15.dp)
-            )
-        }
-    }
-}
+private fun accountIcon(account: AccountWithBalance): ImageVector =
+    if (account.iconKey.isNotBlank()) WawartsIcons.iconFor(account.iconKey)
+    else WawartsIcons.forAccountType(account.type)
 
 @Composable
 private fun SavingsPocketCard(
@@ -692,13 +709,18 @@ private fun SavingsPocketCard(
     onAdjust: () -> Unit
 ) {
     val colors = WawartsThemeTokens.colors
-    val tint = Color(account.colorHex)
-    WawartsCard(onClick = onClick, padding = PaddingValues(15.dp)) {
+    val rawTint = Color(account.colorHex)
+    val legibleTint = legibleColorOnSurface(rawTint, colors.isDark)
+    WawartsCard(
+        onClick = onClick,
+        cornerRadius = WawartsRadius.Card,
+        padding = PaddingValues(16.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconBadge(icon = WawartsIcons.byKey(account.iconKey), tint = tint, size = 38.dp, iconSize = 19.dp)
+            IconBadge(icon = accountIcon(account), tint = legibleTint, size = 38.dp, iconSize = 19.dp)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -736,16 +758,18 @@ private fun SavingsPocketCard(
             ) {
                 Text(
                     text = "Goal ${MoneyFormatter.format(goal, symbol, hide, false)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = NumericFontFeatures
+                    ),
                     color = colors.textSecondary
                 )
                 Text(
                     text = "${(pct * 100).toInt()}%",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum"
+                        fontFeatureSettings = NumericFontFeatures
                     ),
-                    color = tint
+                    color = legibleTint
                 )
             }
             Spacer(Modifier.height(5.dp))
@@ -753,15 +777,15 @@ private fun SavingsPocketCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(5.dp)
-                    .clip(RoundedCornerShape(3.dp))
+                    .clip(RoundedCornerShape(WawartsRadius.Pill))
                     .background(colors.surfaceElevated)
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(pct)
                         .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(tint)
+                        .clip(RoundedCornerShape(WawartsRadius.Pill))
+                        .background(rawTint)
                 )
             }
         }
@@ -775,7 +799,7 @@ private fun SavingsPocketCard(
             CardQuickActionChip(
                 icon = Icons.Rounded.Add,
                 label = "Top up",
-                tint = tint,
+                tint = rawTint,
                 onClick = onDeposit
             )
             Spacer(Modifier.width(8.dp))
@@ -798,15 +822,19 @@ private fun StandardAccountCard(
     onAdjust: (() -> Unit)?
 ) {
     val colors = WawartsThemeTokens.colors
-    val tint = Color(account.colorHex)
-    WawartsCard(onClick = onClick, padding = PaddingValues(14.dp)) {
+    val legibleTint = legibleColorOnSurface(Color(account.colorHex), colors.isDark)
+    WawartsCard(
+        onClick = onClick,
+        cornerRadius = WawartsRadius.Card,
+        padding = PaddingValues(16.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconBadge(
-                icon = WawartsIcons.forAccountType(account.type),
-                tint = tint,
+                icon = accountIcon(account),
+                tint = legibleTint,
                 size = 38.dp,
                 iconSize = 18.dp
             )
@@ -873,15 +901,20 @@ private fun CreditCardAccountCard(
     onAdjust: () -> Unit
 ) {
     val colors = WawartsThemeTokens.colors
+    val legibleTint = legibleColorOnSurface(Color(account.colorHex), colors.isDark)
     val owed = if (account.currentBalanceMinor < 0L) abs(account.currentBalanceMinor) else 0L
-    WawartsCard(onClick = onClick, padding = PaddingValues(15.dp)) {
+    WawartsCard(
+        onClick = onClick,
+        cornerRadius = WawartsRadius.Card,
+        padding = PaddingValues(16.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconBadge(
-                icon = WawartsIcons.forAccountType(AccountType.CREDIT_CARD),
-                tint = Color(account.colorHex),
+                icon = accountIcon(account),
+                tint = legibleTint,
                 size = 38.dp,
                 iconSize = 18.dp
             )

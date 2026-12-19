@@ -23,7 +23,8 @@ object CalculatorEvaluator {
         val value = evaluate(expression) ?: return null
         if (value.signum() < 0) return null
         return try {
-            value.movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact()
+            val minor = value.movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact()
+            if (minor < 0L || minor > MoneyFormatter.MAX_MONEY_MINOR) null else minor
         } catch (_: ArithmeticException) {
             null
         }

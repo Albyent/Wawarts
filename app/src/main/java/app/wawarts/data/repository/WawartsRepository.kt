@@ -307,6 +307,7 @@ class WawartsRepository(private val db: WawartsDatabase) {
     ) {
         db.withTransaction {
             val current = settingsDao.get() ?: AppSettingsEntity()
+            if (current.onboardingCompleted) return@withTransaction
             settingsDao.upsert(
                 current.copy(
                     currencyCode = currencyCode,
@@ -328,16 +329,31 @@ class WawartsRepository(private val db: WawartsDatabase) {
 
     // Accounts
     suspend fun saveAccount(account: AccountEntity): Long {
-        return if (account.id == 0L) {
-            accountDao.insert(account)
-        } else {
-            accountDao.update(account)
-            account.id
+        return db.withTransaction {
+            if (account.id == 0L) {
+                accountDao.insert(account)
+            } else {
+                val existing = accountDao.getById(account.id)
+                val merged = if (existing != null) {
+                    account.copy(
+                        isArchived = existing.isArchived,
+                        sortOrder = existing.sortOrder,
+                        createdAtEpochMs = existing.createdAtEpochMs
+                    )
+                } else {
+                    account
+                }
+                accountDao.update(merged)
+                account.id
+            }
         }
     }
 
     suspend fun archiveAccount(account: AccountEntity, archived: Boolean) {
-        accountDao.update(account.copy(isArchived = archived))
+        db.withTransaction {
+            val existing = accountDao.getById(account.id)
+            accountDao.update((existing ?: account).copy(isArchived = archived))
+        }
     }
 
     suspend fun deleteAccount(id: Long) {
@@ -395,11 +411,22 @@ class WawartsRepository(private val db: WawartsDatabase) {
 
     // Categories
     suspend fun saveCategory(category: CategoryEntity): Long {
-        return if (category.id == 0L) {
-            categoryDao.insert(category)
-        } else {
-            categoryDao.update(category)
-            category.id
+        return db.withTransaction {
+            if (category.id == 0L) {
+                categoryDao.insert(category)
+            } else {
+                val existing = categoryDao.getById(category.id)
+                val merged = if (existing != null) {
+                    category.copy(
+                        isArchived = existing.isArchived,
+                        sortOrder = existing.sortOrder
+                    )
+                } else {
+                    category
+                }
+                categoryDao.update(merged)
+                category.id
+            }
         }
     }
 
@@ -414,7 +441,14 @@ class WawartsRepository(private val db: WawartsDatabase) {
             val activeCycleId = when {
                 existing != null -> existing.paydayCycleId
                 tx.paydayCycleId != null -> tx.paydayCycleId
-                else -> paydayCycleDao.getActive()?.id
+                else -> {
+                    val activeCycle = paydayCycleDao.getActive()
+                    if (activeCycle != null && tx.timestampEpochMs >= activeCycle.startEpochMs) {
+                        activeCycle.id
+                    } else {
+                        null
+                    }
+                }
             }
             val finalTx = if (existing != null) {
                 tx.copy(
@@ -429,6 +463,11 @@ class WawartsRepository(private val db: WawartsDatabase) {
                 transactionDao.insert(finalTx)
             } else {
                 transactionDao.update(finalTx)
+                val linkedPayment = loanPaymentDao.getByTransactionId(finalTx.id)
+                if (linkedPayment != null) {
+                    loanPaymentDao.updateAmountByTransactionId(finalTx.id, finalTx.amountMinor)
+                    recomputeLoanProgress(linkedPayment.loanId)
+                }
                 finalTx.id
             }
             // Remember last-used spendable account for 3-tap quick-add
@@ -451,7 +490,12 @@ class WawartsRepository(private val db: WawartsDatabase) {
         friendShares: List<BillSplitFriendShare>
     ) {
         db.withTransaction {
-            val activeCycleId = paydayCycleDao.getActive()?.id
+            val activeCycle = paydayCycleDao.getActive()
+            val activeCycleId = if (activeCycle != null && timestampEpochMs >= activeCycle.startEpochMs) {
+                activeCycle.id
+            } else {
+                null
+            }
             val cleanNote = note.trim().ifBlank { "Group split" }
 
             if (myShareMinor > 0L) {
@@ -503,8 +547,64 @@ class WawartsRepository(private val db: WawartsDatabase) {
         }
     }
 
+    suspend fun getTransactionEntityById(id: Long): TransactionEntity? = transactionDao.getById(id)
+
+    suspend fun hasLinkedLoanPayment(txId: Long): Boolean = loanPaymentDao.getByTransactionId(txId) != null
+
+    suspend fun hasLinkedChecklistItem(txId: Long): Boolean = paydayChecklistDao.getByLinkedTransactionId(txId) != null
+
     suspend fun deleteTransaction(id: Long) {
-        transactionDao.deleteById(id)
+        db.withTransaction {
+            val linkedPayment = loanPaymentDao.getByTransactionId(id)
+            if (linkedPayment != null) {
+                loanPaymentDao.deleteByTransactionId(id)
+                recomputeLoanProgress(linkedPayment.loanId)
+            }
+            val linkedChecklist = paydayChecklistDao.getByLinkedTransactionId(id)
+            if (linkedChecklist != null) {
+                paydayChecklistDao.update(
+                    linkedChecklist.copy(
+                        paidAmountMinor = 0L,
+                        isCompleted = false,
+                        completedAtEpochMs = null,
+                        paidFromAccountId = null,
+                        linkedTransactionId = null
+                    )
+                )
+            }
+            transactionDao.deleteById(id)
+        }
+    }
+
+    suspend fun restoreTransaction(tx: TransactionEntity): Long {
+        return db.withTransaction {
+            transactionDao.insert(tx.copy(id = 0L))
+        }
+    }
+
+    private suspend fun recomputeLoanProgress(loanId: Long) {
+        val loan = loanDao.getById(loanId) ?: return
+        val remainingPaid = loanPaymentDao.getForLoan(loanId).sumOf { it.amountMinor }
+        val settled = remainingPaid >= loan.principalMinor
+        val isInstallment = LoanRepaymentType.fromString(loan.repaymentType) == LoanRepaymentType.INSTALLMENT
+        val updated = if (isInstallment) {
+            val safeCount = loan.installmentCount.coerceAtLeast(1)
+            val perInst = (loan.installmentAmountMinor?.takeIf { it > 0L }
+                ?: ((loan.principalMinor + safeCount - 1) / safeCount))
+                .coerceAtLeast(1L)
+            val newInstallmentsPaid = if (settled) {
+                safeCount
+            } else {
+                (remainingPaid / perInst).toInt().coerceIn(0, safeCount)
+            }
+            loan.copy(
+                isSettled = settled,
+                installmentsPaid = newInstallmentsPaid
+            )
+        } else {
+            loan.copy(isSettled = settled)
+        }
+        loanDao.update(updated)
     }
 
     // Loans
@@ -847,7 +947,8 @@ class WawartsRepository(private val db: WawartsDatabase) {
         fromAccountId: Long?,
         actualAmountMinor: Long,
         transferFeeMinor: Long = 0L,
-        note: String = ""
+        note: String = "",
+        overrideTargetAccountId: Long? = null
     ) {
         if (actualAmountMinor <= 0L) return
         db.withTransaction {
@@ -856,13 +957,15 @@ class WawartsRepository(private val db: WawartsDatabase) {
             val now = System.currentTimeMillis()
             val kind = ChecklistItemKind.fromString(item.kind)
             var linkedTxId: Long? = null
+            var updatedTargetAccountId = item.targetAccountId
 
             when (kind) {
                 ChecklistItemKind.LOAN_GROUP -> {
+                    val targetCounterparty = item.counterpartyName.trim()
                     val allLoans = loanDao.getAll().filter {
                         LoanDirection.fromString(it.direction) == LoanDirection.BORROWED &&
                             !it.isSettled &&
-                            it.counterpartyName.equals(item.counterpartyName, ignoreCase = true)
+                            it.counterpartyName.trim().equals(targetCounterparty, ignoreCase = true)
                     }.sortedWith(
                         compareByDescending<LoanEntity> { it.includeInNextStipend }
                             .thenBy { it.dueDateEpochDay ?: Long.MAX_VALUE }
@@ -871,14 +974,16 @@ class WawartsRepository(private val db: WawartsDatabase) {
                     var remainingToDistribute = actualAmountMinor
                     val allocatedByLoan = LinkedHashMap<Long, Long>()
                     val remainingByLoan = HashMap<Long, Long>()
+                    var hasOpenMatchingLoan = false
 
                     // Pass 1: allocate each loan's planned / monthly installment due first
                     for (loan in allLoans) {
-                        if (remainingToDistribute <= 0L) break
                         val alreadyPaid = loanPaymentDao.getForLoan(loan.id).sumOf { it.amountMinor }
                         val loanRemaining = max(0L, loan.principalMinor - alreadyPaid)
                         remainingByLoan[loan.id] = loanRemaining
                         if (loanRemaining <= 0L) continue
+                        hasOpenMatchingLoan = true
+                        if (remainingToDistribute <= 0L) continue
                         val isInst = LoanRepaymentType.fromString(loan.repaymentType) == LoanRepaymentType.INSTALLMENT
                         val instDue = if (isInst) {
                             val per = loan.installmentAmountMinor?.takeIf { it > 0L }
@@ -921,8 +1026,9 @@ class WawartsRepository(private val db: WawartsDatabase) {
                         }
                     }
 
-                    // Pass 3: if any residual exceeds matching open loan balances, still deduct from wallet cleanly
-                    if (remainingToDistribute > 0L && fromAccountId != null) {
+                    // Pass 3: only deduct residual if matching open loans existed (never create a duplicate
+                    // unlinked DEBT_PAYMENT when all matching loans were already settled from the Loans tab).
+                    if (hasOpenMatchingLoan && remainingToDistribute > 0L && fromAccountId != null) {
                         val residualTxId = transactionDao.insert(
                             TransactionEntity(
                                 type = TransactionType.DEBT_PAYMENT.name,
@@ -956,13 +1062,15 @@ class WawartsRepository(private val db: WawartsDatabase) {
                     }
                 }
                 ChecklistItemKind.SAVINGS -> {
-                    if (fromAccountId != null && item.targetAccountId != null && fromAccountId != item.targetAccountId) {
+                    val resolvedTargetId = overrideTargetAccountId ?: item.targetAccountId
+                    updatedTargetAccountId = resolvedTargetId
+                    if (fromAccountId != null && resolvedTargetId != null && fromAccountId != resolvedTargetId) {
                         linkedTxId = transactionDao.insert(
                             TransactionEntity(
                                 type = TransactionType.TRANSFER.name,
                                 amountMinor = actualAmountMinor,
                                 accountId = fromAccountId,
-                                toAccountId = item.targetAccountId,
+                                toAccountId = resolvedTargetId,
                                 note = note.ifBlank { item.title },
                                 timestampEpochMs = now,
                                 feeMinor = transferFeeMinor.coerceAtLeast(0L),
@@ -975,6 +1083,7 @@ class WawartsRepository(private val db: WawartsDatabase) {
 
             paydayChecklistDao.update(
                 item.copy(
+                    targetAccountId = updatedTargetAccountId,
                     paidAmountMinor = actualAmountMinor,
                     isCompleted = true,
                     completedAtEpochMs = now,
@@ -985,19 +1094,44 @@ class WawartsRepository(private val db: WawartsDatabase) {
         }
     }
 
+    suspend fun getChecklistItemEntityById(itemId: Long): PaydayChecklistItemEntity? =
+        paydayChecklistDao.getById(itemId)
+
     suspend fun removeChecklistItem(itemId: Long) {
         paydayChecklistDao.deleteById(itemId)
     }
 
-    // Recurring Bills
-    suspend fun saveRecurringBill(bill: RecurringBillEntity): Long {
-        return if (bill.id == 0L) {
-            recurringBillDao.insert(bill)
-        } else {
-            recurringBillDao.update(bill)
-            bill.id
+    suspend fun restoreChecklistItem(item: PaydayChecklistItemEntity): Long {
+        return db.withTransaction {
+            val cycleExists = paydayCycleDao.getAll().any { it.id == item.cycleId }
+            if (!cycleExists) return@withTransaction 0L
+            paydayChecklistDao.insert(item.copy(id = 0L))
         }
     }
+
+    // Recurring Bills
+    suspend fun saveRecurringBill(bill: RecurringBillEntity): Long {
+        return db.withTransaction {
+            if (bill.id == 0L) {
+                recurringBillDao.insert(bill)
+            } else {
+                val existing = recurringBillDao.getById(bill.id)
+                val merged = if (existing != null) {
+                    bill.copy(
+                        lastPaidEpochMs = existing.lastPaidEpochMs,
+                        createdAtEpochMs = existing.createdAtEpochMs
+                    )
+                } else {
+                    bill
+                }
+                recurringBillDao.update(merged)
+                bill.id
+            }
+        }
+    }
+
+    suspend fun getRecurringBillEntityById(id: Long): RecurringBillEntity? =
+        recurringBillDao.getById(id)
 
     suspend fun markRecurringBillPaid(billId: Long, accountId: Long, amountMinor: Long, note: String = "") {
         if (amountMinor <= 0L) return
@@ -1022,6 +1156,12 @@ class WawartsRepository(private val db: WawartsDatabase) {
 
     suspend fun deleteRecurringBill(id: Long) {
         recurringBillDao.deleteById(id)
+    }
+
+    suspend fun restoreRecurringBill(bill: RecurringBillEntity): Long {
+        return db.withTransaction {
+            recurringBillDao.insert(bill.copy(id = 0L))
+        }
     }
 
     // Backup & Restore (v1 & v2 compatible)

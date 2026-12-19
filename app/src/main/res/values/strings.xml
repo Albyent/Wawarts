@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Wawarts</string>
+    <string name="shortcut_log_expense_short">Log Expense</string>
+    <string name="shortcut_log_expense_long">Log a new expense</string>
+    <string name="shortcut_transfer_short">Transfer</string>
+    <string name="shortcut_transfer_long">Transfer between wallets</string>
 </resources>

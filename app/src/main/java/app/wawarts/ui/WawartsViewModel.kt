@@ -1,8 +1,10 @@
 package app.wawarts.ui
 
+import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import app.wawarts.data.backup.BackupPrefs
 import app.wawarts.data.backup.BackupSerializer
 import app.wawarts.data.db.AccountEntity
 import app.wawarts.data.db.CategoryEntity
@@ -15,6 +17,7 @@ import app.wawarts.domain.AccentPalette
 import app.wawarts.domain.AccountType
 import app.wawarts.domain.AccountWithBalance
 import app.wawarts.domain.AppSettings
+import app.wawarts.domain.BackupPreview
 import app.wawarts.domain.BillCadence
 import app.wawarts.domain.BillSplitFriendShare
 import app.wawarts.domain.CategoryItem
@@ -32,10 +35,12 @@ import app.wawarts.domain.PaydayCycleSummary
 import app.wawarts.domain.RecurringBillItem
 import app.wawarts.domain.StatsRange
 import app.wawarts.domain.StatsSnapshot
+import app.wawarts.domain.StatusEvent
 import app.wawarts.domain.StipendPlanSummary
 import app.wawarts.domain.ThemeMode
 import app.wawarts.domain.TransactionItem
 import app.wawarts.domain.TransactionType
+import app.wawarts.platform.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -43,6 +48,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 data class WawartsUiState(
     val isReady: Boolean = false,
@@ -101,16 +108,38 @@ data class WawartsUiState(
         periodBars = emptyList(),
         monthlyTrendBars = emptyList(),
         accountBreakdown = emptyList()
-    )
+    ),
+    val statusEvent: StatusEvent? = null,
+    val pendingBackupPreview: BackupPreview? = null,
+    val lastBackupEpochMs: Long? = null,
+    val pendingShortcutAction: String? = null
 )
 
-class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() {
+class WawartsViewModel(
+    private val application: Application,
+    private val repository: WawartsRepository
+) : ViewModel() {
 
+    private data class AuxUiState(
+        val statusEvent: StatusEvent?,
+        val pendingBackupPreview: BackupPreview?,
+        val lastBackupEpochMs: Long?,
+        val pendingShortcutAction: String?
+    )
+
+    private val statusSeq = AtomicLong(0L)
     private val _statsRange = MutableStateFlow(StatsRange.THIS_MONTH)
-    private val _statusMessage = MutableStateFlow<String?>(null)
-    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+    private val _statusEvent = MutableStateFlow<StatusEvent?>(null)
+    private val _pendingBackupPreview = MutableStateFlow<BackupPreview?>(null)
+    private val _lastBackupEpochMs = MutableStateFlow<Long?>(BackupPrefs.getLastBackupEpochMs(application))
+    private val _pendingShortcutAction = MutableStateFlow<String?>(null)
 
-    val uiState: StateFlow<WawartsUiState> = combine(
+    val statusEvent: StateFlow<StatusEvent?> = _statusEvent.asStateFlow()
+    val pendingBackupPreview: StateFlow<BackupPreview?> = _pendingBackupPreview.asStateFlow()
+    val lastBackupEpochMs: StateFlow<Long?> = _lastBackupEpochMs.asStateFlow()
+    val pendingShortcutAction: StateFlow<String?> = _pendingShortcutAction.asStateFlow()
+
+    private val ledgerDerivedFlow = combine(
         repository.ledgerFlow,
         _statsRange
     ) { snapshot: LedgerSnapshot, range: StatsRange ->
@@ -153,10 +182,36 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
             statsRange = range,
             stats = stats
         )
+    }
+
+    private val auxStateFlow = combine(
+        _statusEvent,
+        _pendingBackupPreview,
+        _lastBackupEpochMs,
+        _pendingShortcutAction
+    ) { status, preview, lastBackup, shortcut ->
+        AuxUiState(
+            statusEvent = status,
+            pendingBackupPreview = preview,
+            lastBackupEpochMs = lastBackup,
+            pendingShortcutAction = shortcut
+        )
+    }
+
+    val uiState: StateFlow<WawartsUiState> = combine(
+        ledgerDerivedFlow,
+        auxStateFlow
+    ) { derived, aux ->
+        derived.copy(
+            statusEvent = aux.statusEvent,
+            pendingBackupPreview = aux.pendingBackupPreview,
+            lastBackupEpochMs = aux.lastBackupEpochMs,
+            pendingShortcutAction = aux.pendingShortcutAction
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = WawartsUiState()
+        initialValue = WawartsUiState(lastBackupEpochMs = _lastBackupEpochMs.value)
     )
 
     init {
@@ -165,12 +220,48 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
         }
     }
 
-    fun clearStatusMessage() {
-        _statusMessage.value = null
+    fun emitStatus(
+        message: String,
+        undoLabel: String? = null,
+        onUndo: (() -> Unit)? = null
+    ) {
+        _statusEvent.value = StatusEvent(
+            id = statusSeq.incrementAndGet(),
+            message = message,
+            undoLabel = undoLabel,
+            onUndo = onUndo
+        )
+    }
+
+    fun clearStatusEvent(id: Long? = null) {
+        if (id == null || _statusEvent.value?.id == id) {
+            _statusEvent.value = null
+        }
+    }
+
+    fun showStatus(message: String) {
+        emitStatus(message)
     }
 
     fun showMessage(msg: String) {
-        _statusMessage.value = msg
+        emitStatus(msg)
+    }
+
+    fun triggerShortcut(action: String) {
+        val normalized = action.trim().lowercase(Locale.US)
+        if (normalized.isNotEmpty()) {
+            _pendingShortcutAction.value = normalized
+        }
+    }
+
+    fun consumeShortcut() {
+        _pendingShortcutAction.value = null
+    }
+
+    fun recordBackupExported(message: String = "Backup exported") {
+        val now = BackupPrefs.recordBackupNow(application)
+        _lastBackupEpochMs.value = now
+        emitStatus(message)
     }
 
     fun setStatsRange(range: StatsRange) {
@@ -200,7 +291,7 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
             if (!enabled && (_statsRange.value == StatsRange.CURRENT_CYCLE || _statsRange.value == StatsRange.PREVIOUS_CYCLE)) {
                 _statsRange.value = StatsRange.THIS_MONTH
             }
-            _statusMessage.value = if (enabled) "Payday cycles & checklist enabled" else "Payday cycles & checklist turned off"
+            emitStatus(if (enabled) "Payday cycles & checklist enabled" else "Payday cycles & checklist turned off")
         }
     }
 
@@ -225,7 +316,7 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
     fun updateAppLockEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.updateSettings { it.copy(appLockEnabled = enabled) }
-            _statusMessage.value = if (enabled) "App lock enabled" else "App lock disabled"
+            emitStatus(if (enabled) "App lock enabled" else "App lock disabled")
         }
     }
 
@@ -236,22 +327,29 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
     }
 
     fun updateRemindersConfig(enabled: Boolean, daysBefore: Int, hour: Int = 9) {
+        val safeHour = hour.coerceIn(0, 23)
         viewModelScope.launch {
             repository.updateSettings {
                 it.copy(
                     remindersEnabled = enabled,
                     reminderDaysBefore = daysBefore.coerceIn(0, 14),
-                    reminderHour = hour.coerceIn(0, 23)
+                    reminderHour = safeHour
                 )
             }
-            _statusMessage.value = if (enabled) "Due-date reminders updated" else "Reminders paused"
+            ReminderScheduler.syncSchedule(
+                context = application,
+                enabled = enabled,
+                hourOfDay = safeHour,
+                forceUpdate = true
+            )
+            emitStatus(if (enabled) "Due-date reminders updated" else "Reminders paused")
         }
     }
 
     fun updateMonthlyBudget(budgetMinor: Long) {
         viewModelScope.launch {
             repository.updateSettings { it.copy(monthlyBudgetMinor = budgetMinor.coerceAtLeast(0L)) }
-            _statusMessage.value = if (budgetMinor > 0L) "Budget target updated" else "Budget target cleared"
+            emitStatus(if (budgetMinor > 0L) "Budget target updated" else "Budget target cleared")
         }
     }
 
@@ -268,7 +366,7 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
                     stipendPlannedSavingsMinor = plannedSavingsMinor.coerceAtLeast(0L)
                 )
             }
-            _statusMessage.value = "Payday plan saved"
+            emitStatus("Payday plan saved")
         }
     }
 
@@ -319,7 +417,7 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
                     sortOrder = uiState.value.accounts.size
                 )
             )
-            _statusMessage.value = if (id == 0L) "Account added" else "Account updated"
+            emitStatus(if (id == 0L) "Account added" else "Account updated")
         }
     }
 
@@ -337,7 +435,7 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
                 countAsExpenseOrIncome = countAsExpenseOrIncome,
                 note = note
             )
-            _statusMessage.value = "${account.name} balance adjusted"
+            emitStatus("${account.name} balance adjusted")
         }
     }
 
@@ -359,14 +457,14 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
                 ),
                 archived = !account.isArchived
             )
-            _statusMessage.value = if (account.isArchived) "Account restored" else "Account archived"
+            emitStatus(if (account.isArchived) "Account restored" else "Account archived")
         }
     }
 
     fun deleteAccount(id: Long) {
         viewModelScope.launch {
             repository.deleteAccount(id)
-            _statusMessage.value = "Account deleted"
+            emitStatus("Account deleted")
         }
     }
 
@@ -391,14 +489,14 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
                     sortOrder = uiState.value.categories.size
                 )
             )
-            _statusMessage.value = if (id == 0L) "Category created" else "Category updated"
+            emitStatus(if (id == 0L) "Category created" else "Category updated")
         }
     }
 
     fun deleteCategory(id: Long) {
         viewModelScope.launch {
             repository.deleteCategory(id)
-            _statusMessage.value = "Category removed"
+            emitStatus("Category removed")
         }
     }
 
@@ -432,7 +530,7 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
                     feeMinor = if (type == TransactionType.TRANSFER) feeMinor.coerceAtLeast(0L) else 0L
                 )
             )
-            _statusMessage.value = if (id == 0L) "${type.label} saved" else "Transaction updated"
+            emitStatus(if (id == 0L) "${type.label} saved" else "Transaction updated")
         }
     }
 
@@ -455,14 +553,33 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
                 friendShares = friendShares
             )
             val count = friendShares.count { it.friendName.isNotBlank() && it.amountMinor > 0L }
-            _statusMessage.value = "Split saved ($count friend loan${if (count == 1) "" else "s"} created)"
+            emitStatus("Split saved ($count friend loan${if (count == 1) "" else "s"} created)")
         }
     }
 
     fun deleteTransaction(id: Long) {
         viewModelScope.launch {
+            val snapshot = repository.getTransactionEntityById(id)
+            val linkedToLoan = repository.hasLinkedLoanPayment(id)
+            val linkedToChecklist = repository.hasLinkedChecklistItem(id)
             repository.deleteTransaction(id)
-            _statusMessage.value = "Transaction deleted"
+            when {
+                snapshot != null && !linkedToLoan && !linkedToChecklist -> {
+                    emitStatus(
+                        message = "Transaction deleted",
+                        undoLabel = "Undo",
+                        onUndo = {
+                            viewModelScope.launch {
+                                repository.restoreTransaction(snapshot)
+                                emitStatus("Transaction restored")
+                            }
+                        }
+                    )
+                }
+                linkedToLoan -> emitStatus("Transaction deleted & loan balance updated")
+                linkedToChecklist -> emitStatus("Transaction deleted & checklist item reopened")
+                else -> emitStatus("Transaction deleted")
+            }
         }
     }
 
@@ -504,7 +621,7 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
                 installmentAmountMinor = installmentAmountMinor,
                 dueDayOfMonth = dueDayOfMonth
             )
-            _statusMessage.value = if (repaymentType == LoanRepaymentType.INSTALLMENT) "Installment loan added" else "Loan added"
+            emitStatus(if (repaymentType == LoanRepaymentType.INSTALLMENT) "Installment loan added" else "Loan added")
         }
     }
 
@@ -524,6 +641,16 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
     ) {
         if (counterpartyName.isBlank() || principalMinor <= 0L) return
         viewModelScope.launch {
+            val safeInstallmentCount = if (repaymentType == LoanRepaymentType.INSTALLMENT) {
+                installmentCount.coerceAtLeast(2)
+            } else {
+                1
+            }
+            val clampedInstallmentsPaid = if (repaymentType == LoanRepaymentType.INSTALLMENT) {
+                loan.installmentsPaid.coerceIn(0, safeInstallmentCount)
+            } else {
+                0
+            }
             repository.updateLoan(
                 LoanEntity(
                     id = loan.id,
@@ -540,14 +667,14 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
                     isSettled = loan.paidMinor >= principalMinor,
                     createdAtEpochMs = loan.createdAtEpochMs,
                     repaymentType = repaymentType.name,
-                    installmentCount = if (repaymentType == LoanRepaymentType.INSTALLMENT) installmentCount.coerceAtLeast(2) else 1,
-                    installmentsPaid = loan.installmentsPaid,
+                    installmentCount = safeInstallmentCount,
+                    installmentsPaid = clampedInstallmentsPaid,
                     installmentAmountMinor = if (repaymentType == LoanRepaymentType.INSTALLMENT) installmentAmountMinor else null,
                     dueDayOfMonth = dueDateEpochDay?.let { java.time.LocalDate.ofEpochDay(it).dayOfMonth } ?: loan.dueDayOfMonth,
                     affectWalletOnCreate = loan.affectWalletOnCreate
                 )
             )
-            _statusMessage.value = "Loan updated"
+            emitStatus("Loan updated")
         }
     }
 
@@ -566,7 +693,7 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
         if (amountMinor <= 0L) return
         viewModelScope.launch {
             repository.recordLoanPayment(loanId, amountMinor, accountId, note)
-            _statusMessage.value = "Repayment recorded"
+            emitStatus("Repayment recorded")
         }
     }
 
@@ -577,7 +704,7 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
     ) {
         viewModelScope.launch {
             repository.payCounterpartyGroupFromStipend(loans, accountId, note)
-            _statusMessage.value = "Group payoff recorded"
+            emitStatus("Group payoff recorded")
         }
     }
 
@@ -585,14 +712,14 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
         if (amountMinor <= 0L) return
         viewModelScope.launch {
             repository.recordStipendReceived(amountMinor, accountId, note)
-            _statusMessage.value = "Income added to balance"
+            emitStatus("Income added to balance")
         }
     }
 
     fun deleteLoan(id: Long) {
         viewModelScope.launch {
             repository.deleteLoan(id)
-            _statusMessage.value = "Loan removed"
+            emitStatus("Loan removed")
         }
     }
 
@@ -618,11 +745,13 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
                 recordIncomeTransaction = recordIncomeTransaction,
                 startEpochMs = startEpochMs
             )
-            _statusMessage.value = if (recordIncomeTransaction) {
-                "Payday logged & checklist locked"
-            } else {
-                "Payday cycle & checklist started (wallets unchanged)"
-            }
+            emitStatus(
+                if (recordIncomeTransaction) {
+                    "Payday logged & checklist locked"
+                } else {
+                    "Payday cycle & checklist started (wallets unchanged)"
+                }
+            )
         }
     }
 
@@ -631,7 +760,8 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
         fromAccountId: Long?,
         actualAmountMinor: Long,
         transferFeeMinor: Long = 0L,
-        note: String = ""
+        note: String = "",
+        overrideTargetAccountId: Long? = null
     ) {
         viewModelScope.launch {
             repository.completeChecklistItem(
@@ -639,16 +769,31 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
                 fromAccountId = fromAccountId,
                 actualAmountMinor = actualAmountMinor,
                 transferFeeMinor = transferFeeMinor,
-                note = note
+                note = note,
+                overrideTargetAccountId = overrideTargetAccountId
             )
-            _statusMessage.value = "Checklist item paid"
+            emitStatus("Checklist item paid")
         }
     }
 
     fun removeChecklistItem(itemId: Long) {
         viewModelScope.launch {
+            val snapshot = repository.getChecklistItemEntityById(itemId)
             repository.removeChecklistItem(itemId)
-            _statusMessage.value = "Item removed from checklist"
+            if (snapshot != null) {
+                emitStatus(
+                    message = "Item removed from checklist",
+                    undoLabel = "Undo",
+                    onUndo = {
+                        viewModelScope.launch {
+                            repository.restoreChecklistItem(snapshot)
+                            emitStatus("Checklist item restored")
+                        }
+                    }
+                )
+            } else {
+                emitStatus("Item removed from checklist")
+            }
         }
     }
 
@@ -681,35 +826,79 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
                     isActive = isActive
                 )
             )
-            _statusMessage.value = if (id == 0L) "Recurring bill added" else "Recurring bill updated"
+            emitStatus(if (id == 0L) "Recurring bill added" else "Recurring bill updated")
         }
     }
 
     fun markRecurringBillPaid(billId: Long, accountId: Long, amountMinor: Long, note: String = "") {
         viewModelScope.launch {
             repository.markRecurringBillPaid(billId, accountId, amountMinor, note)
-            _statusMessage.value = "Bill logged as paid"
+            emitStatus("Bill logged as paid")
         }
     }
 
     fun deleteRecurringBill(id: Long) {
         viewModelScope.launch {
+            val snapshot = repository.getRecurringBillEntityById(id)
             repository.deleteRecurringBill(id)
-            _statusMessage.value = "Recurring bill deleted"
+            if (snapshot != null) {
+                emitStatus(
+                    message = "Recurring bill deleted",
+                    undoLabel = "Undo",
+                    onUndo = {
+                        viewModelScope.launch {
+                            repository.restoreRecurringBill(snapshot)
+                            emitStatus("Recurring bill restored")
+                        }
+                    }
+                )
+            } else {
+                emitStatus("Recurring bill deleted")
+            }
         }
     }
 
     suspend fun buildBackupJson(): String = repository.exportBackupJson()
 
+    fun prepareRestoreBackup(rawJson: String) {
+        try {
+            val preview = BackupSerializer.inspectPreview(rawJson)
+            _pendingBackupPreview.value = preview
+        } catch (e: Exception) {
+            _pendingBackupPreview.value = null
+            emitStatus(e.message?.takeIf { it.isNotBlank() } ?: "This file is not a valid Wawarts backup.")
+        }
+    }
+
+    fun confirmRestoreBackup(onResult: ((Boolean, String) -> Unit)? = null) {
+        val preview = _pendingBackupPreview.value ?: return
+        _pendingBackupPreview.value = null
+        viewModelScope.launch {
+            try {
+                repository.restoreBackupJson(preview.rawJson)
+                emitStatus("Backup restored")
+                onResult?.invoke(true, "Backup restored")
+            } catch (e: Exception) {
+                val msg = e.message?.takeIf { it.isNotBlank() } ?: "Could not restore backup"
+                emitStatus(msg)
+                onResult?.invoke(false, msg)
+            }
+        }
+    }
+
+    fun dismissBackupPreview() {
+        _pendingBackupPreview.value = null
+    }
+
     fun restoreBackupJson(rawJson: String, onResult: (Boolean, String) -> Unit) {
         viewModelScope.launch {
             try {
                 repository.restoreBackupJson(rawJson)
-                _statusMessage.value = "Backup restored"
+                emitStatus("Backup restored")
                 onResult(true, "Backup restored")
             } catch (e: Exception) {
-                val msg = "Invalid backup file: ${e.message ?: "parse error"}"
-                _statusMessage.value = msg
+                val msg = e.message?.takeIf { it.isNotBlank() } ?: "This file is not a valid Wawarts backup."
+                emitStatus(msg)
                 onResult(false, msg)
             }
         }
@@ -723,10 +912,13 @@ class WawartsViewModel(private val repository: WawartsRepository) : ViewModel() 
         )
     }
 
-    class Factory(private val repository: WawartsRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val application: Application,
+        private val repository: WawartsRepository
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return WawartsViewModel(repository) as T
+            return WawartsViewModel(application, repository) as T
         }
     }
 }

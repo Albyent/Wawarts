@@ -11,8 +11,11 @@ import java.util.Locale
 import kotlin.math.abs
 
 object MoneyFormatter {
-    private val wholeFormat = DecimalFormat("#,##0", DecimalFormatSymbols(Locale.US))
-    private val decimalFormat = DecimalFormat("#,##0.00", DecimalFormatSymbols(Locale.US))
+    const val MAX_MONEY_MINOR: Long = 1_000_000_000_000_00L
+
+    private val wholeFormat = ThreadLocal.withInitial {
+        DecimalFormat("#,##0", DecimalFormatSymbols(Locale.US))
+    }
 
     fun format(
         minor: Long,
@@ -23,13 +26,14 @@ object MoneyFormatter {
     ): String {
         if (hide) return "$symbol••••"
         val neg = minor < 0L
-        val absMinor = abs(minor)
+        val absMinor = if (minor == Long.MIN_VALUE) Long.MAX_VALUE else abs(minor)
         val whole = absMinor / 100L
         val cents = absMinor % 100L
+        val wholeStr = wholeFormat.get()!!.format(whole)
         val numberStr = if (cents == 0L && !showDecimalsIfZero) {
-            wholeFormat.format(whole)
+            wholeStr
         } else {
-            decimalFormat.format(absMinor / 100.0)
+            "$wholeStr${String.format(Locale.US, ".%02d", cents)}"
         }
         val sign = when {
             neg -> "−"
@@ -42,18 +46,20 @@ object MoneyFormatter {
     fun formatCompact(minor: Long, symbol: String, hide: Boolean = false): String {
         if (hide) return "$symbol•••"
         val neg = minor < 0L
-        val absMajor = abs(minor) / 100.0
+        val absMinor = if (minor == Long.MIN_VALUE) Long.MAX_VALUE else abs(minor)
+        val absMajor = absMinor / 100.0
         val sign = if (neg) "−" else ""
         return when {
             absMajor >= 1_000_000 -> String.format(Locale.US, "%s%s%.1fM", sign, symbol, absMajor / 1_000_000.0)
             absMajor >= 10_000 -> String.format(Locale.US, "%s%s%.1fk", sign, symbol, absMajor / 1_000.0)
             absMajor >= 1_000 -> String.format(Locale.US, "%s%s%.1fk", sign, symbol, absMajor / 1_000.0)
-            else -> "$sign$symbol${wholeFormat.format(absMajor.toLong())}"
+            else -> "$sign$symbol${wholeFormat.get()!!.format(absMinor / 100L)}"
         }
     }
 
     /**
      * Parses user input string like "1,250.50" or "500" into integer centavos (minor units).
+     * Caps values at [MAX_MONEY_MINOR] to prevent 64-bit Long overflow.
      */
     fun parseToMinor(raw: String): Long? {
         val cleaned = raw.trim().replace(",", "").replace(" ", "")
@@ -61,18 +67,39 @@ object MoneyFormatter {
         val parsed = cleaned.toBigDecimalOrNull() ?: return null
         if (parsed.signum() < 0) return null
         return try {
-            parsed.movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).longValueExact()
+            val minor = parsed.movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).longValueExact()
+            if (minor > MAX_MONEY_MINOR) null else minor
         } catch (_: ArithmeticException) {
             null
         }
     }
 
+    /**
+     * Parses signed user input like "-250.50" or "1,000" into signed integer minor units,
+     * capped within [-MAX_MONEY_MINOR, MAX_MONEY_MINOR].
+     */
+    fun parseSignedMinor(raw: String): Long? {
+        val cleaned = raw.trim().replace(",", "").replace(" ", "").replace('−', '-')
+        if (cleaned.isEmpty()) return null
+        val neg = cleaned.startsWith("-")
+        val unsigned = if (neg) cleaned.substring(1) else cleaned
+        if (unsigned.isEmpty() || unsigned.startsWith("-") || unsigned.startsWith("+")) return null
+        val absMinor = parseToMinor(unsigned) ?: return null
+        return if (neg) -absMinor else absMinor
+    }
+
     fun minorToInputString(minor: Long): String {
         if (minor == 0L) return ""
-        val absMinor = abs(minor)
+        val absMinor = if (minor == Long.MIN_VALUE) Long.MAX_VALUE else abs(minor)
         val whole = absMinor / 100L
         val cents = absMinor % 100L
         return if (cents == 0L) "$whole" else String.format(Locale.US, "%d.%02d", whole, cents)
+    }
+
+    fun minorToSignedInputString(minor: Long): String {
+        if (minor == 0L) return ""
+        val unsigned = minorToInputString(minor)
+        return if (minor < 0L) "-$unsigned" else unsigned
     }
 }
 

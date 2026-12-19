@@ -30,9 +30,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wawarts.domain.CalculatorEvaluator
+import app.wawarts.ui.theme.NumericFontFeatures
 import app.wawarts.ui.theme.WawartsThemeTokens
 
 private const val MAX_EXPRESSION_LENGTH = 24
@@ -88,6 +90,9 @@ fun CalculatorKeypad(
                         text = "Clear",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.textSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
@@ -116,9 +121,12 @@ fun CalculatorKeypad(
                         text = "= $evaluatedDisplay",
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum"
+                            fontFeatureSettings = NumericFontFeatures
                         ),
                         color = colors.accent,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                     )
                 }
@@ -149,7 +157,10 @@ fun CalculatorKeypad(
                         Text(
                             text = "Done",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.accent
+                            color = colors.accent,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -294,10 +305,11 @@ private fun KeypadButton(
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontSize = if (isOperator) 21.sp else 19.sp,
                     fontWeight = if (isOperator) FontWeight.Bold else FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum"
+                    fontFeatureSettings = NumericFontFeatures
                 ),
                 color = fgColor,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

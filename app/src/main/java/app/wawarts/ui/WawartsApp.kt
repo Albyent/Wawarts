@@ -8,19 +8,23 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
@@ -31,8 +35,10 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,22 +60,27 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wawarts.domain.AccountType
 import app.wawarts.domain.AccountWithBalance
+import app.wawarts.domain.BackupPreview
 import app.wawarts.domain.CategoryItem
 import app.wawarts.domain.CategoryKind
 import app.wawarts.domain.CategorySpendSummary
 import app.wawarts.domain.CounterpartyPayoffGroup
 import app.wawarts.domain.CycleViewMode
+import app.wawarts.domain.DateFormatters
 import app.wawarts.domain.LoanDirection
 import app.wawarts.domain.LoanWithProgress
 import app.wawarts.domain.PaydayChecklistItem
 import app.wawarts.domain.TransactionItem
 import app.wawarts.domain.TransactionType
 import app.wawarts.ui.components.AppLockGate
+import app.wawarts.ui.components.WawartsConfirmDialog
 import app.wawarts.ui.screens.AccountEditorSheet
 import app.wawarts.ui.screens.ActivityScreen
 import app.wawarts.ui.screens.AdjustBalanceSheet
@@ -89,12 +101,15 @@ import app.wawarts.ui.screens.StartPaydayFlowSheet
 import app.wawarts.ui.screens.StatsScreen
 import app.wawarts.ui.screens.TransactionEditorSheet
 import app.wawarts.ui.screens.WalletsScreen
+import app.wawarts.ui.theme.WawartsRadius
 import app.wawarts.ui.theme.WawartsTheme
 import app.wawarts.ui.theme.WawartsThemeTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
 private enum class WawartsTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Rounded.Home),
@@ -103,28 +118,37 @@ private enum class WawartsTab(val label: String, val icon: ImageVector) {
     STATS("Stats", Icons.Rounded.BarChart)
 }
 
-private sealed interface OverlayRoute {
-    data object None : OverlayRoute
-    data object Settings : OverlayRoute
-    data object RecurringBills : OverlayRoute
-    data class Activity(
-        val accountId: Long? = null,
-        val categoryId: Long? = null
-    ) : OverlayRoute
+private enum class DrilldownSource {
+    HOME,
+    STATS
 }
+
+private const val OVERLAY_NONE = "NONE"
+private const val OVERLAY_SETTINGS = "SETTINGS"
+private const val OVERLAY_RECURRING_BILLS = "RECURRING_BILLS"
+private const val OVERLAY_ACTIVITY = "ACTIVITY"
 
 @Composable
 fun WawartsApp(viewModel: WawartsViewModel) {
     val state by viewModel.uiState.collectAsState()
-    val statusMsg by viewModel.statusMessage.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(statusMsg) {
-        if (statusMsg != null) {
-            snackbarHostState.showSnackbar(statusMsg!!)
-            viewModel.clearStatusMessage()
+    LaunchedEffect(state.statusEvent?.id) {
+        val event = state.statusEvent ?: return@LaunchedEffect
+        try {
+            val result = snackbarHostState.showSnackbar(
+                message = event.message,
+                actionLabel = event.undoLabel,
+                withDismissAction = event.undoLabel == null,
+                duration = if (event.undoLabel != null) SnackbarDuration.Long else SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                event.onUndo?.invoke()
+            }
+        } finally {
+            viewModel.clearStatusEvent(event.id)
         }
     }
 
@@ -135,12 +159,19 @@ fun WawartsApp(viewModel: WawartsViewModel) {
             scope.launch {
                 try {
                     val json = viewModel.buildBackupJson()
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
+                    val wrote = withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use {
+                            it.write(json.toByteArray(Charsets.UTF_8))
+                            true
+                        } ?: false
                     }
-                    viewModel.showMessage("Backup exported")
+                    if (wrote) {
+                        viewModel.recordBackupExported("Backup exported")
+                    } else {
+                        viewModel.showStatus("Could not write backup file")
+                    }
                 } catch (e: Exception) {
-                    viewModel.showMessage("Export failed: ${e.message}")
+                    viewModel.showStatus("Export failed: ${e.message ?: "Unknown error"}")
                 }
             }
         }
@@ -154,12 +185,14 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                 try {
                     val raw = withContext(Dispatchers.IO) {
                         context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    }.orEmpty()
-                    if (raw.isNotBlank()) {
-                        viewModel.restoreBackupJson(raw) { _, _ -> }
+                    }
+                    if (raw.isNullOrBlank()) {
+                        viewModel.showStatus("Could not read backup file")
+                    } else {
+                        viewModel.prepareRestoreBackup(raw)
                     }
                 } catch (e: Exception) {
-                    viewModel.showMessage("Restore failed: ${e.message}")
+                    viewModel.showStatus("Restore failed: ${e.message ?: "Unknown error"}")
                 }
             }
         }
@@ -172,12 +205,19 @@ fun WawartsApp(viewModel: WawartsViewModel) {
             scope.launch {
                 try {
                     val csv = viewModel.buildTransactionsCsv()
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray()) }
+                    val wrote = withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use {
+                            it.write(csv.toByteArray(Charsets.UTF_8))
+                            true
+                        } ?: false
                     }
-                    viewModel.showMessage("CSV exported")
+                    if (wrote) {
+                        viewModel.showStatus("CSV exported")
+                    } else {
+                        viewModel.showStatus("Could not write CSV file")
+                    }
                 } catch (e: Exception) {
-                    viewModel.showMessage("CSV export failed: ${e.message}")
+                    viewModel.showStatus("CSV export failed: ${e.message ?: "Unknown error"}")
                 }
             }
         }
@@ -195,21 +235,44 @@ fun WawartsApp(viewModel: WawartsViewModel) {
         }
 
         if (!state.settings.onboardingCompleted) {
-            OnboardingScreen(
-                onComplete = { code, sym, budget, income, payday, accounts ->
-                    viewModel.completeOnboarding(code, sym, budget, income, payday, accounts)
-                },
-                onRestoreBackup = {
-                    restoreJsonLauncher.launch(arrayOf("application/json", "*/*"))
-                }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.canvas)
+            ) {
+                OnboardingScreen(
+                    onComplete = { code, sym, budget, income, payday, accounts ->
+                        viewModel.completeOnboarding(code, sym, budget, income, payday, accounts)
+                    },
+                    onRestoreBackup = {
+                        restoreJsonLauncher.launch(arrayOf("application/json", "*/*"))
+                    }
+                )
+                WawartsSnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 18.dp, start = 14.dp, end = 14.dp)
+                )
+            }
+            BackupRestorePreviewDialog(
+                preview = state.pendingBackupPreview,
+                onConfirm = { viewModel.confirmRestoreBackup() },
+                onDismiss = { viewModel.dismissBackupPreview() }
             )
             return@WawartsTheme
         }
 
         // Strictly optional App Lock Gate (no-op when appLockEnabled == false)
         AppLockGate(enabled = state.settings.appLockEnabled) {
-            var currentTab by remember { mutableStateOf(WawartsTab.HOME) }
-            var overlayRoute by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
+            var currentTabName by rememberSaveable { mutableStateOf(WawartsTab.HOME.name) }
+            val currentTab = WawartsTab.entries.firstOrNull { it.name == currentTabName } ?: WawartsTab.HOME
+
+            var overlayRouteKey by rememberSaveable { mutableStateOf(OVERLAY_NONE) }
+            var returnOverlayRouteKey by rememberSaveable { mutableStateOf<String?>(null) }
+            var activityAccountFilterId by rememberSaveable { mutableStateOf<Long?>(null) }
+            var activityCategoryFilterId by rememberSaveable { mutableStateOf<Long?>(null) }
 
             var txSheetOpen by remember { mutableStateOf(false) }
             var txInitialType by remember { mutableStateOf(TransactionType.EXPENSE) }
@@ -240,9 +303,25 @@ fun WawartsApp(viewModel: WawartsViewModel) {
             var catDefaultKind by remember { mutableStateOf(CategoryKind.EXPENSE) }
 
             var drilldownCategory by remember { mutableStateOf<CategorySpendSummary?>(null) }
+            var drilldownSource by remember { mutableStateOf(DrilldownSource.HOME) }
 
-            BackHandler(enabled = overlayRoute != OverlayRoute.None) {
-                overlayRoute = OverlayRoute.None
+            fun navigateBackOverlay() {
+                val returnTo = returnOverlayRouteKey
+                returnOverlayRouteKey = null
+                if (returnTo != null && returnTo != OVERLAY_NONE) {
+                    overlayRouteKey = returnTo
+                } else {
+                    overlayRouteKey = OVERLAY_NONE
+                    activityAccountFilterId = null
+                    activityCategoryFilterId = null
+                }
+            }
+
+            fun openActivity(accountId: Long? = null, categoryId: Long? = null) {
+                returnOverlayRouteKey = null
+                activityAccountFilterId = accountId
+                activityCategoryFilterId = categoryId
+                overlayRouteKey = OVERLAY_ACTIVITY
             }
 
             fun openQuickAdd(
@@ -258,23 +337,48 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                 txSheetOpen = true
             }
 
+            LaunchedEffect(state.accounts, activityAccountFilterId) {
+                val filterId = activityAccountFilterId
+                if (filterId != null && state.accounts.none { it.id == filterId }) {
+                    activityAccountFilterId = null
+                }
+            }
+
+            LaunchedEffect(state.isReady, state.settings.onboardingCompleted, state.pendingShortcutAction) {
+                val action = state.pendingShortcutAction
+                if (state.isReady && state.settings.onboardingCompleted && action != null) {
+                    openQuickAdd(
+                        type = if (action == "transfer") TransactionType.TRANSFER else TransactionType.EXPENSE
+                    )
+                    viewModel.consumeShortcut()
+                }
+            }
+
+            BackHandler(enabled = overlayRouteKey != OVERLAY_NONE) {
+                navigateBackOverlay()
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(colors.canvas)
             ) {
-                when (val route = overlayRoute) {
-                    OverlayRoute.Settings -> {
+                when (overlayRouteKey) {
+                    OVERLAY_SETTINGS -> {
                         SettingsScreen(
                             state = state,
-                            onBack = { overlayRoute = OverlayRoute.None },
+                            lastBackupEpochMs = state.lastBackupEpochMs,
+                            onBack = ::navigateBackOverlay,
                             onSelectThemeMode = viewModel::updateThemeMode,
                             onSelectAccentPalette = viewModel::updateAccentPalette,
                             onSelectCurrency = viewModel::updateCurrency,
                             onEditBudget = { showBudgetSheet = true },
                             onConfigurePayday = { showPaydayConfigSheet = true },
                             onTogglePaydayChecklist = viewModel::updatePaydayChecklistEnabled,
-                            onOpenRecurringBills = { overlayRoute = OverlayRoute.RecurringBills },
+                            onOpenRecurringBills = {
+                                returnOverlayRouteKey = OVERLAY_SETTINGS
+                                overlayRouteKey = OVERLAY_RECURRING_BILLS
+                            },
                             onToggleAppLock = viewModel::updateAppLockEnabled,
                             onToggleRecentsBlur = viewModel::updateRecentsPrivacyBlur,
                             onUpdateReminders = { enabled, days -> viewModel.updateRemindersConfig(enabled, days) },
@@ -300,22 +404,22 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                         )
                     }
 
-                    OverlayRoute.RecurringBills -> {
+                    OVERLAY_RECURRING_BILLS -> {
                         RecurringBillsScreen(
                             state = state,
-                            onBack = { overlayRoute = OverlayRoute.None },
+                            onBack = ::navigateBackOverlay,
                             onSaveBill = viewModel::saveRecurringBill,
                             onMarkPaid = viewModel::markRecurringBillPaid,
                             onDeleteBill = viewModel::deleteRecurringBill
                         )
                     }
 
-                    is OverlayRoute.Activity -> {
+                    OVERLAY_ACTIVITY -> {
                         ActivityScreen(
                             state = state,
-                            initialAccountFilterId = route.accountId,
-                            initialCategoryFilterId = route.categoryId,
-                            onBack = { overlayRoute = OverlayRoute.None },
+                            initialAccountFilterId = activityAccountFilterId,
+                            initialCategoryFilterId = activityCategoryFilterId,
+                            onBack = ::navigateBackOverlay,
                             onEditAccount = { acc ->
                                 accEditing = acc
                                 accPresetType = acc.type
@@ -326,7 +430,8 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                         )
                     }
 
-                    OverlayRoute.None -> {
+                    else -> {
+                        val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -349,7 +454,10 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                                             }
                                             viewModel.updateCycleViewMode(next)
                                         },
-                                        onOpenSettings = { overlayRoute = OverlayRoute.Settings },
+                                        onOpenSettings = {
+                                            returnOverlayRouteKey = null
+                                            overlayRouteKey = OVERLAY_SETTINGS
+                                        },
                                         onEditBudget = { showBudgetSheet = true },
                                         onQuickAddTransaction = { type -> openQuickAdd(type) },
                                         onQuickAddLoan = {
@@ -358,14 +466,17 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                                             loanSheetOpen = true
                                         },
                                         onStartPaydayFlow = { showStartPaydaySheet = true },
-                                        onOpenWallets = { currentTab = WawartsTab.WALLETS },
+                                        onOpenWallets = { currentTabName = WawartsTab.WALLETS.name },
                                         onOpenAccountLedger = { acc ->
-                                            overlayRoute = OverlayRoute.Activity(accountId = acc.id)
+                                            openActivity(accountId = acc.id)
                                         },
-                                        onOpenLoans = { currentTab = WawartsTab.LOANS },
-                                        onOpenActivity = { overlayRoute = OverlayRoute.Activity() },
-                                        onOpenStats = { currentTab = WawartsTab.STATS },
-                                        onSelectCategory = { drilldownCategory = it },
+                                        onOpenLoans = { currentTabName = WawartsTab.LOANS.name },
+                                        onOpenActivity = { openActivity() },
+                                        onOpenStats = { currentTabName = WawartsTab.STATS.name },
+                                        onSelectCategory = { cat ->
+                                            drilldownSource = DrilldownSource.HOME
+                                            drilldownCategory = cat
+                                        },
                                         onEditTransaction = { tx -> openQuickAdd(type = tx.type, editing = tx) }
                                     )
 
@@ -387,7 +498,10 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                                         onLogRegularIncome = { openQuickAdd(TransactionType.INCOME) },
                                         onCheckOffChecklistItem = { checkOffItemTarget = it },
                                         onRemoveChecklistItem = viewModel::removeChecklistItem,
-                                        onOpenRecurringBills = { overlayRoute = OverlayRoute.RecurringBills }
+                                        onOpenRecurringBills = {
+                                            returnOverlayRouteKey = null
+                                            overlayRouteKey = OVERLAY_RECURRING_BILLS
+                                        }
                                     )
 
                                     WawartsTab.WALLETS -> WalletsScreen(
@@ -404,7 +518,7 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                                         },
                                         onAdjustBalance = { acc -> adjustBalanceTarget = acc },
                                         onOpenAccountLedger = { acc ->
-                                            overlayRoute = OverlayRoute.Activity(accountId = acc.id)
+                                            openActivity(accountId = acc.id)
                                         },
                                         onTransfer = { fromId, toId ->
                                             openQuickAdd(
@@ -413,29 +527,38 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                                                 toId = toId
                                             )
                                         },
-                                        onOpenRecurringBills = { overlayRoute = OverlayRoute.RecurringBills }
+                                        onOpenRecurringBills = {
+                                            returnOverlayRouteKey = null
+                                            overlayRouteKey = OVERLAY_RECURRING_BILLS
+                                        }
                                     )
 
                                     WawartsTab.STATS -> StatsScreen(
                                         state = state,
                                         onSelectRange = viewModel::setStatsRange,
-                                        onSelectCategory = { drilldownCategory = it }
+                                        onSelectCategory = { cat ->
+                                            drilldownSource = DrilldownSource.STATS
+                                            drilldownCategory = cat
+                                        },
+                                        onLogExpense = { openQuickAdd(TransactionType.EXPENSE) }
                                     )
                                 }
                             }
                         }
 
-                        // Solid bottom fade scrim behind the floating pill dock so scrolled cards never bleed under its corners
+                        // Cubic-eased bottom fade scrim behind the floating pill dock
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .height(128.dp)
+                                .height(104.dp + navBottomInset)
                                 .background(
                                     Brush.verticalGradient(
                                         0.0f to Color.Transparent,
-                                        0.32f to colors.canvas.copy(alpha = 0.88f),
-                                        0.56f to colors.canvas,
+                                        0.16f to colors.canvas.copy(alpha = 0.18f),
+                                        0.34f to colors.canvas.copy(alpha = 0.58f),
+                                        0.52f to colors.canvas.copy(alpha = 0.92f),
+                                        0.68f to colors.canvas,
                                         1.0f to colors.canvas
                                     )
                                 )
@@ -444,7 +567,7 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                         // Floating 4-Tab + Center Quick-Add Capsule Navigation Bar
                         FloatingCapsuleNavBar(
                             current = currentTab,
-                            onSelect = { currentTab = it },
+                            onSelect = { currentTabName = it.name },
                             onQuickAdd = { openQuickAdd(TransactionType.EXPENSE) },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
@@ -455,25 +578,17 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                 }
 
                 // Floating Snackbar above dock / bottom edge
-                SnackbarHost(
+                WawartsSnackbarHost(
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(
-                            bottom = if (overlayRoute == OverlayRoute.None) 92.dp else 18.dp,
+                            bottom = if (overlayRouteKey == OVERLAY_NONE) 92.dp else 18.dp,
                             start = 14.dp,
                             end = 14.dp
                         )
-                ) { data ->
-                    Snackbar(
-                        snackbarData = data,
-                        containerColor = colors.surfaceElevated,
-                        contentColor = colors.textPrimary,
-                        actionColor = colors.accent,
-                        shape = RoundedCornerShape(16.dp)
-                    )
-                }
+                )
             }
 
             // Modal Sheets
@@ -626,8 +741,15 @@ fun WawartsApp(viewModel: WawartsViewModel) {
                     defaultAccountId = state.settings.lastUsedAccountId,
                     currencySymbol = state.settings.currencySymbol,
                     onDismiss = { checkOffItemTarget = null },
-                    onConfirm = { fromAccId, actualMinor, feeMinor, note ->
-                        viewModel.completeChecklistItem(item.id, fromAccId, actualMinor, feeMinor, note)
+                    onConfirm = { fromAccId, actualMinor, feeMinor, note, overrideTargetAccountId ->
+                        viewModel.completeChecklistItem(
+                            itemId = item.id,
+                            fromAccountId = fromAccId,
+                            actualAmountMinor = actualMinor,
+                            transferFeeMinor = feeMinor,
+                            note = note,
+                            overrideTargetAccountId = overrideTargetAccountId
+                        )
                     }
                 )
             }
@@ -662,17 +784,80 @@ fun WawartsApp(viewModel: WawartsViewModel) {
             }
 
             drilldownCategory?.let { cat ->
+                val drilldownTransactions = if (drilldownSource == DrilldownSource.STATS) {
+                    state.stats.periodTransactions
+                } else {
+                    state.overview.periodTransactions
+                }
+                val drilldownPeriodLabel = if (drilldownSource == DrilldownSource.STATS) {
+                    state.statsRange.label
+                } else {
+                    state.overview.periodLabel
+                }
                 CategoryDrilldownSheet(
                     category = cat,
-                    transactions = state.transactions,
+                    transactions = drilldownTransactions,
                     currencySymbol = state.settings.currencySymbol,
                     hideBalances = state.settings.hideBalances,
+                    periodLabel = drilldownPeriodLabel,
                     onDismiss = { drilldownCategory = null },
                     onEditTransaction = { tx -> openQuickAdd(type = tx.type, editing = tx) }
                 )
             }
+
+            BackupRestorePreviewDialog(
+                preview = state.pendingBackupPreview,
+                onConfirm = { viewModel.confirmRestoreBackup() },
+                onDismiss = { viewModel.dismissBackupPreview() }
+            )
         }
     }
+}
+
+@Composable
+private fun WawartsSnackbarHost(
+    hostState: SnackbarHostState,
+    modifier: Modifier = Modifier
+) {
+    val colors = WawartsThemeTokens.colors
+    SnackbarHost(
+        hostState = hostState,
+        modifier = modifier
+    ) { data ->
+        Snackbar(
+            snackbarData = data,
+            containerColor = colors.surfaceElevated,
+            contentColor = colors.textPrimary,
+            actionColor = colors.accent,
+            dismissActionContentColor = colors.textSecondary,
+            shape = RoundedCornerShape(WawartsRadius.Button)
+        )
+    }
+}
+
+@Composable
+private fun BackupRestorePreviewDialog(
+    preview: BackupPreview?,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (preview == null) return
+    val exportedHeader = if (preview.exportedAtEpochMs > 0L) {
+        val localDate = Instant.ofEpochMilli(preview.exportedAtEpochMs)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+        "Exported ${DateFormatters.formatDayHeader(localDate)}\n"
+    } else {
+        ""
+    }
+    WawartsConfirmDialog(
+        title = "Restore Backup?",
+        message = "${exportedHeader}${preview.accountCount} wallets · ${preview.transactionCount} entries · ${preview.loanCount} loans · ${preview.billCount} bills.\n\nThis replaces all current data on this device.",
+        confirmLabel = "Restore Data",
+        isDestructive = true,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss
+    )
 }
 
 @Composable
@@ -684,9 +869,9 @@ private fun FloatingCapsuleNavBar(
 ) {
     val colors = WawartsThemeTokens.colors
     val haptics = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(WawartsRadius.Pill)
     val shadowMod = if (!colors.isDark) {
-        Modifier.shadow(16.dp, shape, ambientColor = Color(0x1C0F172A), spotColor = Color(0x240F172A))
+        Modifier.shadow(16.dp, shape, ambientColor = colors.shadowAmbient, spotColor = colors.shadowSpot)
     } else Modifier
     val borderStroke = if (colors.isDark) {
         BorderStroke(0.75.dp, colors.borderStrong)
@@ -704,6 +889,7 @@ private fun FloatingCapsuleNavBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .selectableGroup()
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -734,7 +920,7 @@ private fun FloatingCapsuleNavBar(
                     )
                     .clip(RoundedCornerShape(18.dp))
                     .background(colors.accent)
-                    .clickable {
+                    .clickable(role = Role.Button) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onQuickAdd()
                     },
@@ -773,24 +959,24 @@ private fun NavBarItem(
 ) {
     val colors = WawartsThemeTokens.colors
     val haptics = LocalHapticFeedback.current
-    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(WawartsRadius.Pill))
             .background(if (selected) colors.accentSoft else Color.Transparent)
-            .clickable(
-                interactionSource = interaction,
-                indication = null
-            ) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
+            .selectable(
+                selected = selected,
+                role = Role.Tab,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
+            )
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
             imageVector = tab.icon,
-            contentDescription = tab.label,
+            contentDescription = null,
             tint = if (selected) colors.accent else colors.textTertiary,
             modifier = Modifier.size(20.dp)
         )
@@ -802,7 +988,9 @@ private fun NavBarItem(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             ),
             color = if (selected) colors.accent else colors.textTertiary,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

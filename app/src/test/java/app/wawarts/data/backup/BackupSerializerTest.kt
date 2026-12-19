@@ -12,6 +12,7 @@ import app.wawarts.domain.TransactionItem
 import app.wawarts.domain.TransactionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
@@ -119,5 +120,123 @@ class BackupSerializerTest {
         assertEquals(1, restored.paydayCycles.size)
         assertEquals(1, restored.paydayChecklistItems.size)
         assertEquals("Dorm Wi-Fi", restored.recurringBills.first().name)
+    }
+
+    @Test
+    fun fromJsonRejectsEmptyAndUnrelatedJson() {
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupSerializer.fromJson("{}")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupSerializer.fromJson("""{"foo":"bar"}""")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupSerializer.fromJson("not valid json")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupSerializer.inspectPreview("""{"foo":"bar"}""")
+        }
+    }
+
+    @Test
+    fun inspectPreviewReturnsAccurateCountsAndSchemaVersion() {
+        val payload = BackupPayload(
+            version = 2,
+            exportedAtEpochMs = 1_765_500_000_000L,
+            settings = AppSettingsEntity(),
+            accounts = listOf(
+                AccountEntity(id = 1L, name = "GCash", type = "EWALLET"),
+                AccountEntity(id = 2L, name = "Cash", type = "CASH")
+            ),
+            categories = listOf(
+                CategoryEntity(id = 1L, name = "Food", kind = "EXPENSE")
+            ),
+            transactions = listOf(
+                TransactionEntity(id = 1L, type = "EXPENSE", amountMinor = 15_000L, accountId = 1L, categoryId = 1L),
+                TransactionEntity(id = 2L, type = "INCOME", amountMinor = 500_000L, accountId = 1L),
+                TransactionEntity(id = 3L, type = "ADJUSTMENT", amountMinor = -5_000L, accountId = 2L, isAdjustment = true)
+            ),
+            loans = listOf(
+                LoanEntity(id = 1L, direction = "BORROWED", counterpartyKind = "PLATFORM", counterpartyName = "SPayLater", principalMinor = 100_000L),
+                LoanEntity(id = 2L, direction = "LENT", counterpartyKind = "PERSON", counterpartyName = "Alex", principalMinor = 50_000L)
+            ),
+            loanPayments = emptyList(),
+            recurringBills = listOf(
+                RecurringBillEntity(id = 1L, name = "Internet", amountMinor = 150_000L, dueDayOfMonth = 5)
+            )
+        )
+
+        val json = BackupSerializer.toJson(payload)
+        val preview = BackupSerializer.inspectPreview(json)
+
+        assertEquals(2, preview.schemaVersion)
+        assertEquals(1_765_500_000_000L, preview.exportedAtEpochMs)
+        assertEquals(2, preview.accountCount)
+        assertEquals(3, preview.transactionCount)
+        assertEquals(2, preview.loanCount)
+        assertEquals(1, preview.billCount)
+        assertEquals(json, preview.rawJson)
+    }
+
+    @Test
+    fun csvPreservesNegativeSignOnAdjustmentTransactions() {
+        val txs = listOf(
+            TransactionItem(
+                id = 10L,
+                type = TransactionType.ADJUSTMENT,
+                amountMinor = -50_000L,
+                accountId = 1L,
+                accountName = "Cash",
+                toAccountId = null,
+                toAccountName = null,
+                categoryId = null,
+                categoryName = null,
+                categoryColorHex = null,
+                categoryIconKey = null,
+                note = "Cash count shortfall",
+                timestampEpochMs = 1_765_400_000_000L,
+                linkedLoanId = null,
+                isAdjustment = true
+            ),
+            TransactionItem(
+                id = 11L,
+                type = TransactionType.ADJUSTMENT,
+                amountMinor = -12_345L,
+                accountId = 1L,
+                accountName = "Cash",
+                toAccountId = null,
+                toAccountName = null,
+                categoryId = null,
+                categoryName = null,
+                categoryColorHex = null,
+                categoryIconKey = null,
+                note = "Centavo correction",
+                timestampEpochMs = 1_765_400_060_000L,
+                linkedLoanId = null,
+                isAdjustment = true
+            ),
+            TransactionItem(
+                id = 12L,
+                type = TransactionType.ADJUSTMENT,
+                amountMinor = 25_000L,
+                accountId = 1L,
+                accountName = "Cash",
+                toAccountId = null,
+                toAccountName = null,
+                categoryId = null,
+                categoryName = null,
+                categoryColorHex = null,
+                categoryIconKey = null,
+                note = "Found cash",
+                timestampEpochMs = 1_765_400_120_000L,
+                linkedLoanId = null,
+                isAdjustment = true
+            )
+        )
+
+        val csv = BackupSerializer.transactionsToCsv(txs, "PHP", ZoneId.of("Asia/Manila"))
+        assertTrue(csv.contains(",Adjustment,-500,,PHP,Cash,"))
+        assertTrue(csv.contains(",Adjustment,-123.45,,PHP,Cash,"))
+        assertTrue(csv.contains(",Adjustment,250,,PHP,Cash,"))
     }
 }

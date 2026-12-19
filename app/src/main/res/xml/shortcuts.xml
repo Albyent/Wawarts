@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_log_expense"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_log_expense_short"
+        android:shortcutLongLabel="@string/shortcut_log_expense_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="app.wawarts"
+            android:targetClass="app.wawarts.MainActivity">
+            <extra
+                android:name="wawarts_shortcut"
+                android:value="expense" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_transfer"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_transfer_short"
+        android:shortcutLongLabel="@string/shortcut_transfer_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="app.wawarts"
+            android:targetClass="app.wawarts.MainActivity">
+            <extra
+                android:name="wawarts_shortcut"
+                android:value="transfer" />
+        </intent>
+    </shortcut>
+</shortcuts>

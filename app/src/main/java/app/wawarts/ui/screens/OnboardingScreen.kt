@@ -1,5 +1,6 @@
 package app.wawarts.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,15 +52,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wawarts.data.db.AccountEntity
 import app.wawarts.domain.AccountType
 import app.wawarts.domain.MoneyFormatter
 import app.wawarts.domain.SupportedCurrencies
+import app.wawarts.ui.components.WawartsBrandMark
 import app.wawarts.ui.components.WawartsCard
 import app.wawarts.ui.components.WawartsIcons
-import app.wawarts.ui.components.WawartsBrandMark
+import app.wawarts.ui.components.wawartsInputColors
+import app.wawarts.ui.theme.NumericFontFeatures
+import app.wawarts.ui.theme.WawartsRadius
 import app.wawarts.ui.theme.WawartsThemeTokens
 
 private data class StarterAccountPreset(
@@ -98,10 +102,15 @@ fun OnboardingScreen(
 ) {
     val colors = WawartsThemeTokens.colors
     var step by remember { mutableIntStateOf(0) }
+    var finishing by remember { mutableStateOf(false) }
     var selectedCurrency by remember { mutableStateOf(SupportedCurrencies.first()) }
     var budgetText by remember { mutableStateOf("") }
     var stipendText by remember { mutableStateOf("") }
     var stipendDayText by remember { mutableStateOf("1") }
+
+    BackHandler(enabled = step == 1) {
+        step = 0
+    }
 
     val selectedKeys = remember {
         mutableStateMapOf(
@@ -152,7 +161,14 @@ fun OnboardingScreen(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(6.dp))
-                Text("Restore backup", color = colors.accent, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    text = "Restore backup",
+                    color = colors.accent,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -249,10 +265,11 @@ fun OnboardingScreen(
                         label = { Text("Expected Monthly Income (${selectedCurrency.symbol})") },
                         placeholder = { Text("e.g. 10000") },
                         singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = NumericFontFeatures),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = wawartsTextFieldColors()
+                        shape = RoundedCornerShape(WawartsRadius.Control),
+                        colors = wawartsInputColors()
                     )
 
                     Spacer(Modifier.height(12.dp))
@@ -264,10 +281,11 @@ fun OnboardingScreen(
                             label = { Text("Spending Budget (${selectedCurrency.symbol})") },
                             placeholder = { Text("Optional") },
                             singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = NumericFontFeatures),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1.5f),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = wawartsTextFieldColors()
+                            shape = RoundedCornerShape(WawartsRadius.Control),
+                            colors = wawartsInputColors()
                         )
                         OutlinedTextField(
                             value = stipendDayText,
@@ -275,10 +293,11 @@ fun OnboardingScreen(
                             label = { Text("Payday (1–28)") },
                             placeholder = { Text("1-28") },
                             singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = NumericFontFeatures),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = wawartsTextFieldColors()
+                            shape = RoundedCornerShape(WawartsRadius.Control),
+                            colors = wawartsInputColors()
                         )
                     }
                 }
@@ -329,8 +348,13 @@ fun OnboardingScreen(
                                         style = MaterialTheme.typography.titleMedium,
                                         color = colors.textPrimary
                                     )
+                                    val presetSubtitle = when {
+                                        preset.type == AccountType.SAVINGS -> "Savings Pocket · Protected"
+                                        preset.name.equals(preset.type.label, ignoreCase = true) -> "Bills & coins on hand"
+                                        else -> preset.type.label
+                                    }
                                     Text(
-                                        text = if (preset.type == AccountType.SAVINGS) "Savings Pocket · Protected" else preset.type.label,
+                                        text = presetSubtitle,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.textSecondary
                                     )
@@ -360,10 +384,11 @@ fun OnboardingScreen(
                                     label = { Text("Starting balance (${selectedCurrency.symbol})") },
                                     placeholder = { Text("0.00") },
                                     singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = NumericFontFeatures),
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = wawartsTextFieldColors()
+                                    shape = RoundedCornerShape(WawartsRadius.Chip),
+                                    colors = wawartsInputColors()
                                 )
                             }
                         }
@@ -382,11 +407,18 @@ fun OnboardingScreen(
             if (step == 1) {
                 OutlinedButton(
                     onClick = { step = 0 },
-                    shape = RoundedCornerShape(14.dp),
+                    enabled = !finishing,
+                    shape = RoundedCornerShape(WawartsRadius.Button),
                     border = BorderStroke(1.dp, colors.borderStrong),
                     modifier = Modifier.height(52.dp)
                 ) {
-                    Text("Back", color = colors.textPrimary)
+                    Text(
+                        text = "Back",
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             Button(
@@ -394,6 +426,8 @@ fun OnboardingScreen(
                     if (step == 0) {
                         step = 1
                     } else {
+                        if (finishing) return@Button
+                        finishing = true
                         val budgetMinor = MoneyFormatter.parseToMinor(budgetText) ?: 0L
                         val stipendMinor = MoneyFormatter.parseToMinor(stipendText) ?: 0L
                         val stipendDay = stipendDayText.toIntOrNull()?.coerceIn(1, 28) ?: 1
@@ -420,7 +454,8 @@ fun OnboardingScreen(
                         )
                     }
                 },
-                shape = RoundedCornerShape(14.dp),
+                enabled = !finishing,
+                shape = RoundedCornerShape(WawartsRadius.Button),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accent,
                     contentColor = colors.accentOn
@@ -430,8 +465,11 @@ fun OnboardingScreen(
                     .height(52.dp)
             ) {
                 Text(
-                    text = if (step == 0) "Continue" else "Start Using Wawarts",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                    text = if (step == 0) "Continue" else "Start Tracking",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.width(6.dp))
                 Icon(
@@ -445,14 +483,4 @@ fun OnboardingScreen(
 }
 
 @Composable
-fun wawartsTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = WawartsThemeTokens.colors.accent,
-    unfocusedBorderColor = if (WawartsThemeTokens.colors.isDark) WawartsThemeTokens.colors.borderStrong else WawartsThemeTokens.colors.border,
-    focusedLabelColor = WawartsThemeTokens.colors.accent,
-    unfocusedLabelColor = WawartsThemeTokens.colors.textSecondary,
-    cursorColor = WawartsThemeTokens.colors.accent,
-    focusedTextColor = WawartsThemeTokens.colors.textPrimary,
-    unfocusedTextColor = WawartsThemeTokens.colors.textPrimary,
-    focusedContainerColor = if (WawartsThemeTokens.colors.isDark) WawartsThemeTokens.colors.surfaceElevated.copy(alpha = 0.65f) else WawartsThemeTokens.colors.surfaceCard,
-    unfocusedContainerColor = if (WawartsThemeTokens.colors.isDark) WawartsThemeTokens.colors.surfaceElevated.copy(alpha = 0.45f) else WawartsThemeTokens.colors.surfaceCard
-)
+fun wawartsTextFieldColors() = wawartsInputColors()

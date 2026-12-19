@@ -196,4 +196,163 @@ class FinanceEngineTest {
         assertEquals("₱1,250.50", MoneyFormatter.format(125_050L, "₱"))
         assertEquals("₱••••", MoneyFormatter.format(125_050L, "₱", hide = true))
     }
+
+    @Test
+    fun overviewDailySafeSpendUsesLeftToSpendAndFiltersPeriodTransactions() {
+        val accounts = listOf(
+            AccountWithBalance(1L, "GCash", AccountType.EWALLET, "GCash", 5_000_000L, 5_000_000L, null, 0L, "ewallet", true, false, 0)
+        )
+        val decTs = LocalDate.of(2026, 12, 10).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val novTs = LocalDate.of(2026, 11, 25).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val txs = listOf(
+            TransactionItem(1L, TransactionType.EXPENSE, 370_000L, 1L, "GCash", null, null, 1L, "Food", 0xFFF97316, "food", "Groceries", decTs, null),
+            TransactionItem(2L, TransactionType.EXPENSE, 200_000L, 1L, "GCash", null, null, 1L, "Food", 0xFFF97316, "food", "Nov groceries", novTs, null)
+        )
+        val cats = listOf(CategoryItem(1L, "Food", CategoryKind.EXPENSE, "food", 0xFFF97316, null, false, 0))
+        val settings = AppSettings(
+            monthlyBudgetMinor = 1_000_000L,
+            paydayChecklistEnabled = false
+        )
+
+        val ov = FinanceEngine.computeOverview(accounts, txs, cats, emptyList(), settings, null, today, zone)
+
+        // Dec 11 through Dec 31 inclusive = 21 days remaining
+        // Budget remaining = 10,000 - 3,700 = 6,300 -> leftToSpend = 6,300 (capped below 50,000 spendable cash)
+        // Daily safe spend = 6,300 / 21 = 300 (not 50,000 / 21)
+        assertEquals(21, ov.daysLeftInMonth)
+        assertEquals(630_000L, ov.leftToSpendMinor)
+        assertEquals(30_000L, ov.dailySafeSpendMinor)
+        assertEquals(listOf(1L), ov.periodTransactions.map { it.id })
+    }
+
+    @Test
+    fun statsRefundsReconcileAccountBreakdownHistoricalSafeDailyIsZeroAndPeriodTransactionsMatch() {
+        val accounts = listOf(
+            AccountWithBalance(1L, "GCash", AccountType.EWALLET, "GCash", 1_000_000L, 1_000_000L, null, 0L, "ewallet", true, false, 0),
+            AccountWithBalance(2L, "Maya", AccountType.EWALLET, "Maya", 500_000L, 500_000L, null, 0L, "ewallet", true, false, 1)
+        )
+        val cats = listOf(
+            CategoryItem(1L, "Food", CategoryKind.EXPENSE, "food", 0xFFF97316, null, false, 0),
+            CategoryItem(2L, "Transport", CategoryKind.EXPENSE, "car", 0xFF38BDF8, null, false, 1)
+        )
+        val dec5 = LocalDate.of(2026, 12, 5).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+        val dec6 = LocalDate.of(2026, 12, 6).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+        val dec7 = LocalDate.of(2026, 12, 7).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+        val nov15 = LocalDate.of(2026, 11, 15).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+        val txs = listOf(
+            TransactionItem(1L, TransactionType.EXPENSE, 200_000L, 1L, "GCash", null, null, 1L, "Food", 0xFFF97316, "food", "Order", dec5, null),
+            TransactionItem(2L, TransactionType.REFUND, 50_000L, 1L, "GCash", null, null, 1L, "Food", 0xFFF97316, "food", "Partial refund", dec6, null),
+            TransactionItem(3L, TransactionType.EXPENSE, 80_000L, 2L, "Maya", null, null, 2L, "Transport", 0xFF38BDF8, "car", "Grab", dec7, null),
+            TransactionItem(4L, TransactionType.EXPENSE, 120_000L, 1L, "GCash", null, null, 1L, "Food", 0xFFF97316, "food", "Last month", nov15, null)
+        )
+        val settings = AppSettings(monthlyBudgetMinor = 500_000L)
+
+        val thisMonth = FinanceEngine.computeStats(
+            range = StatsRange.THIS_MONTH,
+            transactions = txs,
+            accounts = accounts,
+            categories = cats,
+            loans = emptyList(),
+            cycles = emptyList(),
+            settings = settings,
+            today = today,
+            zoneId = zone
+        )
+
+        assertEquals(230_000L, thisMonth.totalSpentMinor)
+        assertEquals(230_000L, thisMonth.accountBreakdown.sumOf { it.spentMinor })
+        assertEquals(150_000L, thisMonth.accountBreakdown.first { it.accountId == 1L }.spentMinor)
+        assertEquals(80_000L, thisMonth.accountBreakdown.first { it.accountId == 2L }.spentMinor)
+        assertEquals(listOf(3L, 2L, 1L), thisMonth.periodTransactions.map { it.id })
+        assertEquals(
+            thisMonth.categoryBreakdown,
+            FinanceEngine.computeCategoryBreakdown(thisMonth.periodTransactions, cats)
+        )
+
+        val lastMonth = FinanceEngine.computeStats(
+            range = StatsRange.LAST_MONTH,
+            transactions = txs,
+            accounts = accounts,
+            categories = cats,
+            loans = emptyList(),
+            cycles = emptyList(),
+            settings = settings,
+            today = today,
+            zoneId = zone
+        )
+
+        assertEquals(0L, lastMonth.safeDailySpendMinor)
+        assertEquals(120_000L, lastMonth.totalSpentMinor)
+        assertEquals(listOf(4L), lastMonth.periodTransactions.map { it.id })
+        assertEquals(
+            lastMonth.categoryBreakdown,
+            FinanceEngine.computeCategoryBreakdown(lastMonth.periodTransactions, cats)
+        )
+    }
+
+    @Test
+    fun nextBillDueAdvancesMonthWhenDayOneMonthlyBillPaidEarly() {
+        val paidDec30Ms = LocalDate.of(2026, 12, 30).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+
+        val nextDueOnJan1 = FinanceEngine.computeNextBillDueEpochDay(
+            dueDayOfMonth = 1,
+            cadence = BillCadence.MONTHLY,
+            lastPaidEpochMs = paidDec30Ms,
+            today = LocalDate.of(2027, 1, 1),
+            zoneId = zone
+        )
+        assertEquals(LocalDate.of(2027, 2, 1).toEpochDay(), nextDueOnJan1)
+
+        val nextDueOnJan2 = FinanceEngine.computeNextBillDueEpochDay(
+            dueDayOfMonth = 1,
+            cadence = BillCadence.MONTHLY,
+            lastPaidEpochMs = paidDec30Ms,
+            today = LocalDate.of(2027, 1, 2),
+            zoneId = zone
+        )
+        assertEquals(LocalDate.of(2027, 2, 1).toEpochDay(), nextDueOnJan2)
+
+        // Control: paying Dec 1's bill on Dec 1 does not skip Jan 1
+        val paidDec1Ms = LocalDate.of(2026, 12, 1).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+        val overdueJan1 = FinanceEngine.computeNextBillDueEpochDay(
+            dueDayOfMonth = 1,
+            cadence = BillCadence.MONTHLY,
+            lastPaidEpochMs = paidDec1Ms,
+            today = LocalDate.of(2027, 1, 2),
+            zoneId = zone
+        )
+        assertEquals(LocalDate.of(2027, 1, 1).toEpochDay(), overdueJan1)
+    }
+
+    @Test
+    fun stipendPlanGroupsCounterpartiesCaseInsensitively() {
+        val loans = listOf(
+            LoanWithProgress(
+                id = 1L, direction = LoanDirection.BORROWED, counterpartyKind = LoanCounterpartyKind.PLATFORM,
+                counterpartyName = "SPayLater", title = "Keyboard", principalMinor = 150_000L, paidMinor = 0L,
+                remainingMinor = 150_000L, dueDateEpochDay = today.plusDays(5).toEpochDay(), note = "",
+                accountId = null, accountName = null, includeInNextStipend = true, plannedStipendPayMinor = null,
+                isSettled = false, createdAtEpochMs = 0L, payments = emptyList()
+            ),
+            LoanWithProgress(
+                id = 2L, direction = LoanDirection.BORROWED, counterpartyKind = LoanCounterpartyKind.PLATFORM,
+                counterpartyName = "spaylater", title = "Cable", principalMinor = 100_000L, paidMinor = 0L,
+                remainingMinor = 100_000L, dueDateEpochDay = today.plusDays(3).toEpochDay(), note = "",
+                accountId = null, accountName = null, includeInNextStipend = true, plannedStipendPayMinor = null,
+                isSettled = false, createdAtEpochMs = 0L, payments = emptyList()
+            )
+        )
+        val settings = AppSettings(stipendAmountMinor = 1_000_000L)
+
+        val plan = FinanceEngine.computeStipendPlan(loans, settings)
+
+        assertEquals(1, plan.platformGroups.size)
+        assertEquals(1, plan.allGroups.size)
+        val group = plan.platformGroups.single()
+        assertEquals("SPayLater", group.counterpartyName)
+        assertEquals(2, group.loans.size)
+        assertEquals(250_000L, group.totalRemainingMinor)
+        assertEquals(250_000L, group.plannedPayoffMinor)
+        assertEquals(250_000L, plan.totalPlannedLoansMinor)
+    }
 }

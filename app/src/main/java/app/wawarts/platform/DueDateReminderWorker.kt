@@ -154,7 +154,7 @@ class DueDateReminderWorker(
         )
 
         val notification = NotificationCompat.Builder(applicationContext, ReminderScheduler.CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_wawarts)
             .setContentTitle(title)
             .setContentText(amountSummary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(amountSummary))

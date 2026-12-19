@@ -1,5 +1,6 @@
 package app.wawarts.data.backup
 
+import android.content.Context
 import app.wawarts.data.db.AccountEntity
 import app.wawarts.data.db.AppSettingsEntity
 import app.wawarts.data.db.CategoryEntity
@@ -9,9 +10,11 @@ import app.wawarts.data.db.PaydayChecklistItemEntity
 import app.wawarts.data.db.PaydayCycleEntity
 import app.wawarts.data.db.RecurringBillEntity
 import app.wawarts.data.db.TransactionEntity
+import app.wawarts.domain.BackupPreview
 import app.wawarts.domain.MoneyFormatter
 import app.wawarts.domain.TransactionItem
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
 import java.time.ZoneId
@@ -216,9 +219,22 @@ object BackupSerializer {
 
     /**
      * Parses both Wawarts v1 and v2 JSON backups cleanly.
+     * Rejects non-Wawarts / arbitrary JSON payloads before any destructive restore can run.
      */
     fun fromJson(raw: String): BackupPayload {
-        val root = JSONObject(raw)
+        val root = try {
+            JSONObject(raw)
+        } catch (e: JSONException) {
+            throw IllegalArgumentException("This file is not a valid Wawarts backup.", e)
+        }
+        val appHeader = root.optString("app", "")
+        val hasValidAppHeader = appHeader.equals("Wawarts", ignoreCase = true) ||
+            appHeader.equals("Dats", ignoreCase = true)
+        val hasValidSchema = root.optJSONObject("settings") != null &&
+            (root.optJSONArray("accounts") != null || root.optJSONArray("transactions") != null)
+        if (!hasValidAppHeader && !hasValidSchema) {
+            throw IllegalArgumentException("This file is not a valid Wawarts backup.")
+        }
         val settingsObj = root.optJSONObject("settings")
         val settings = if (settingsObj != null) {
             AppSettingsEntity(
@@ -443,6 +459,19 @@ object BackupSerializer {
         )
     }
 
+    fun inspectPreview(raw: String): BackupPreview {
+        val payload = fromJson(raw)
+        return BackupPreview(
+            rawJson = raw,
+            exportedAtEpochMs = payload.exportedAtEpochMs,
+            schemaVersion = payload.version,
+            accountCount = payload.accounts.size,
+            transactionCount = payload.transactions.size,
+            loanCount = payload.loans.size,
+            billCount = payload.recurringBills.size
+        )
+    }
+
     fun transactionsToCsv(
         transactions: List<TransactionItem>,
         currencyCode: String,
@@ -452,7 +481,7 @@ object BackupSerializer {
         sb.appendLine("Date,Type,Amount,Fee,Currency,Account,To Account,Category,Note")
         for (tx in transactions) {
             val dateStr = Instant.ofEpochMilli(tx.timestampEpochMs).atZone(zoneId).format(csvDateFmt)
-            val amountStr = MoneyFormatter.minorToInputString(tx.amountMinor).ifEmpty { "0.00" }
+            val amountStr = MoneyFormatter.minorToSignedInputString(tx.amountMinor).ifEmpty { "0.00" }
             val feeStr = if (tx.feeMinor > 0L) MoneyFormatter.minorToInputString(tx.feeMinor) else ""
             val fields = listOf(
                 dateStr,
@@ -479,5 +508,26 @@ object BackupSerializer {
     private fun escapeCsv(value: String): String {
         val needsQuotes = value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r')
         return if (needsQuotes) "\"${value.replace("\"", "\"\"")}\"" else value
+    }
+}
+
+object BackupPrefs {
+    private const val PREFS_NAME = "wawarts_backup_prefs"
+    private const val KEY_LAST_BACKUP_EPOCH_MS = "last_backup_epoch_ms"
+
+    fun getLastBackupEpochMs(context: Context): Long? {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val stored = prefs.getLong(KEY_LAST_BACKUP_EPOCH_MS, -1L)
+        return if (stored > 0L) stored else null
+    }
+
+    fun recordBackupNow(context: Context): Long {
+        val now = System.currentTimeMillis()
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_LAST_BACKUP_EPOCH_MS, now)
+            .apply()
+        return now
     }
 }

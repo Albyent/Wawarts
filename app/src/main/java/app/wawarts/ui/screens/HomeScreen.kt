@@ -12,9 +12,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +38,7 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,6 +50,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -71,7 +77,10 @@ import app.wawarts.ui.components.TabularMoneyText
 import app.wawarts.ui.components.WawartsBrandMark
 import app.wawarts.ui.components.WawartsCard
 import app.wawarts.ui.components.WawartsIcons
+import app.wawarts.ui.theme.NumericFontFeatures
+import app.wawarts.ui.theme.WawartsRadius
 import app.wawarts.ui.theme.WawartsThemeTokens
+import app.wawarts.ui.theme.legibleColorOnSurface
 import kotlin.math.roundToInt
 import java.time.Instant
 import java.time.ZoneId
@@ -112,19 +121,21 @@ fun HomeScreen(
         ov.activeCycleLabel
     }
 
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
-        contentPadding = PaddingValues(top = 10.dp, bottom = 116.dp),
+        contentPadding = PaddingValues(top = 10.dp, bottom = 104.dp + navBottom),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Editorial Top Header with Brand Mark & Cycle Pill
-        item {
+        item(contentType = "header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(start = 16.dp, end = 11.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -156,7 +167,10 @@ fun HomeScreen(
                         ) {
                             Text(
                                 text = cycleSubtext,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontFeatureSettings = NumericFontFeatures
+                                ),
                                 color = colors.textTertiary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -164,7 +178,10 @@ fun HomeScreen(
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     HeaderIconCircle(
                         icon = if (hide) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                         contentDescription = if (hide) "Show balances" else "Hide balances",
@@ -183,7 +200,7 @@ fun HomeScreen(
         }
 
         // Hero Balance Card (Free-to-Spend when Payday Checklist is ON, Spendable / Left to Spend when OFF)
-        item {
+        item(contentType = "hero_card") {
             val heroAmountMinor = if (paydayMode) ov.freeToSpendMinor else ov.leftToSpendMinor
             val heroOverdrawn = heroAmountMinor < 0L
             val heroTitle = when {
@@ -196,7 +213,7 @@ fun HomeScreen(
                 onClick = onEditBudget,
                 luminousHero = true,
                 accentGlowColor = if (heroOverdrawn) colors.negative else colors.accent,
-                cornerRadius = 22.dp,
+                cornerRadius = WawartsRadius.Hero,
                 padding = PaddingValues(22.dp)
             ) {
                 Row(
@@ -218,7 +235,7 @@ fun HomeScreen(
                         } else {
                             "Set budget"
                         },
-                        tint = colors.accent
+                        tint = legibleColorOnSurface(colors.accent, colors.isDark)
                     )
                 }
 
@@ -241,7 +258,9 @@ fun HomeScreen(
                 }
                 Text(
                     text = paceSummary,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFeatureSettings = NumericFontFeatures
+                    ),
                     color = if (heroOverdrawn) colors.negative else colors.textSecondary
                 )
 
@@ -260,6 +279,7 @@ fun HomeScreen(
                     heroOverdrawn -> colors.negative
                     ov.monthlyBudgetMinor > 0L && rawSpentRatio >= 0.95f -> colors.negative
                     ov.monthlyBudgetMinor > 0L && rawSpentRatio >= 0.78f -> colors.warning
+                    ov.monthlyBudgetMinor == 0L && ov.spendableCashMinor < 0L -> colors.negative
                     else -> colors.accent
                 }
 
@@ -269,14 +289,18 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(RoundedCornerShape(WawartsRadius.Pill))
                         .background(colors.surfaceElevated)
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(animatedRatio)
+                            .fillMaxWidth()
                             .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp))
+                            .graphicsLayer {
+                                scaleX = animatedRatio
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                            }
+                            .clip(RoundedCornerShape(WawartsRadius.Pill))
                             .background(
                                 Brush.horizontalGradient(
                                     colors = listOf(barTint.copy(alpha = 0.78f), barTint)
@@ -382,7 +406,7 @@ fun HomeScreen(
 
         // Compact 1-row Payday Checklist Progress Strip (keeps Savings & I Owe visible above bottom nav)
         if (paydayMode && ov.uncheckedPaydayItemsCount > 0 && state.activePaydayCycle != null) {
-            item {
+            item(contentType = "payday_strip") {
                 val cycle = state.activePaydayCycle
                 val done = cycle.completedCount
                 val total = cycle.totalCount.coerceAtLeast(1)
@@ -390,7 +414,7 @@ fun HomeScreen(
                 WawartsCard(
                     modifier = Modifier.padding(horizontal = 14.dp),
                     onClick = onOpenLoans,
-                    cornerRadius = 16.dp,
+                    cornerRadius = WawartsRadius.Card,
                     padding = PaddingValues(horizontal = 14.dp, vertical = 11.dp)
                 ) {
                     Row(
@@ -408,7 +432,7 @@ fun HomeScreen(
                             text = "Payday Checklist · $done/$total",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum"
+                                fontFeatureSettings = NumericFontFeatures
                             ),
                             color = colors.textPrimary,
                             maxLines = 1,
@@ -419,9 +443,9 @@ fun HomeScreen(
                             text = "${MoneyFormatter.format(cycle.totalReservedUnpaidMinor, sym, hide, false)} left",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum"
+                                fontFeatureSettings = NumericFontFeatures
                             ),
-                            color = colors.warning
+                            color = legibleColorOnSurface(colors.warning, colors.isDark)
                         )
                     }
                     Spacer(Modifier.height(7.dp))
@@ -429,7 +453,7 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(4.dp)
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(RoundedCornerShape(WawartsRadius.Pill))
                             .background(colors.surfaceElevated)
                     ) {
                         if (done > 0) {
@@ -437,7 +461,7 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .fillMaxWidth(progress.coerceAtLeast(0.05f))
                                     .height(4.dp)
-                                    .clip(RoundedCornerShape(999.dp))
+                                    .clip(RoundedCornerShape(WawartsRadius.Pill))
                                     .background(colors.accent)
                             )
                         }
@@ -445,7 +469,7 @@ fun HomeScreen(
                 }
             }
         } else if (state.stipendPlan.totalPlannedLoansMinor > 0L || state.stipendPlan.totalPlannedBillsMinor > 0L) {
-            item {
+            item(contentType = "payday_strip") {
                 val plan = state.stipendPlan
                 val totalObligations = plan.totalPlannedLoansMinor + plan.totalPlannedBillsMinor
                 val count = plan.allGroups.count { it.plannedPayoffMinor > 0 } + plan.includedRecurringBills.size
@@ -454,6 +478,7 @@ fun HomeScreen(
                     onClick = if (paydayMode) onStartPaydayFlow else onOpenLoans,
                     luminousHero = true,
                     accentGlowColor = if (plan.shortfallMinor > 0L) colors.negative else colors.accent,
+                    cornerRadius = WawartsRadius.Hero,
                     padding = PaddingValues(18.dp)
                 ) {
                     Row(
@@ -473,19 +498,24 @@ fun HomeScreen(
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = "${MoneyFormatter.format(totalObligations, sym, hide, false)} across $count obligation${if (count == 1) "" else "s"}",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFeatureSettings = NumericFontFeatures
+                                ),
                                 color = colors.textPrimary
                             )
                         }
                         Spacer(Modifier.width(8.dp))
-                        StatusPill(text = if (paydayMode) "Log Payday" else "View plan", tint = colors.accent)
+                        StatusPill(
+                            text = if (paydayMode) "Log Payday" else "View plan",
+                            tint = legibleColorOnSurface(colors.accent, colors.isDark)
+                        )
                     }
                 }
             }
         }
 
         // Quick Actions Row
-        item {
+        item(contentType = "quick_actions") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -523,7 +553,7 @@ fun HomeScreen(
 
         // Spending Wallets Strip
         if (spendingWallets.isNotEmpty()) {
-            item {
+            item(contentType = "wallets_strip") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionHeader(
                         title = "Wallets",
@@ -535,7 +565,7 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(spendingWallets, key = { it.id }) { acc ->
+                        items(spendingWallets, key = { it.id }, contentType = { "mini_wallet" }) { acc ->
                             MiniWalletCard(
                                 account = acc,
                                 symbol = sym,
@@ -549,7 +579,7 @@ fun HomeScreen(
         }
 
         // Savings & Loans Glance Row
-        item {
+        item(contentType = "glance_row") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -559,6 +589,7 @@ fun HomeScreen(
                 WawartsCard(
                     onClick = onOpenWallets,
                     modifier = Modifier.weight(1f),
+                    cornerRadius = WawartsRadius.Card,
                     padding = PaddingValues(18.dp)
                 ) {
                     Row(
@@ -584,7 +615,9 @@ fun HomeScreen(
                     Spacer(Modifier.height(3.dp))
                     Text(
                         text = if (savingsCount > 0) "$savingsCount pocket${if (savingsCount == 1) "" else "s"} · Protected" else "Add savings",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = NumericFontFeatures
+                        ),
                         color = colors.textTertiary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -594,6 +627,7 @@ fun HomeScreen(
                 WawartsCard(
                     onClick = onOpenLoans,
                     modifier = Modifier.weight(1f),
+                    cornerRadius = WawartsRadius.Card,
                     padding = PaddingValues(18.dp),
                     borderColor = if (ov.overdueLoanCount > 0) colors.negative.copy(alpha = 0.45f) else colors.border
                 ) {
@@ -630,7 +664,9 @@ fun HomeScreen(
                             ov.totalLentMinor > 0L -> "Owed to me ${MoneyFormatter.formatCompact(ov.totalLentMinor, sym, hide)}"
                             else -> "Payoff planner"
                         },
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = NumericFontFeatures
+                        ),
                         color = if (ov.overdueLoanCount > 0) colors.negative else colors.textTertiary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -641,7 +677,7 @@ fun HomeScreen(
 
         // Top Spending Categories
         if (ov.topCategories.isNotEmpty()) {
-            item {
+            item(contentType = "section_header") {
                 SectionHeader(
                     title = "Top Spending",
                     actionLabel = "All stats",
@@ -649,23 +685,25 @@ fun HomeScreen(
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
-            item {
+            item(contentType = "top_spending") {
                 WawartsCard(
                     modifier = Modifier.padding(horizontal = 14.dp),
-                    padding = PaddingValues(vertical = 10.dp, horizontal = 18.dp)
+                    cornerRadius = WawartsRadius.Card,
+                    padding = PaddingValues(vertical = 10.dp, horizontal = 10.dp)
                 ) {
                     ov.topCategories.forEachIndexed { idx, cat ->
+                        val catColor = Color(cat.colorHex)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(WawartsRadius.Control))
                                 .clickable { onSelectCategory(cat) }
-                                .padding(vertical = 10.dp),
+                                .padding(vertical = 10.dp, horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconBadge(
                                 icon = WawartsIcons.byKey(cat.iconKey),
-                                tint = Color(cat.colorHex),
+                                tint = legibleColorOnSurface(catColor, colors.isDark),
                                 size = 38.dp,
                                 iconSize = 18.dp
                             )
@@ -673,15 +711,18 @@ fun HomeScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = cat.name,
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = colors.textPrimary,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    Spacer(Modifier.width(8.dp))
                                     TabularMoneyText(
                                         amountMinor = cat.spentMinor,
                                         symbol = sym,
@@ -696,21 +737,23 @@ fun HomeScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(5.dp)
-                                            .clip(RoundedCornerShape(999.dp))
+                                            .clip(RoundedCornerShape(WawartsRadius.Pill))
                                             .background(colors.surfaceElevated)
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(cat.shareFraction.coerceIn(0.04f, 1f))
                                                 .height(5.dp)
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .background(Color(cat.colorHex))
+                                                .clip(RoundedCornerShape(WawartsRadius.Pill))
+                                                .background(catColor)
                                         )
                                     }
                                     Spacer(Modifier.width(10.dp))
                                     Text(
                                         text = "${(cat.shareFraction * 100f).roundToInt()}%",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = NumericFontFeatures
+                                        ),
                                         color = colors.textTertiary
                                     )
                                 }
@@ -720,6 +763,7 @@ fun HomeScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .padding(horizontal = 8.dp)
                                     .height(1.dp)
                                     .background(colors.border.copy(alpha = 0.55f))
                             )
@@ -730,7 +774,7 @@ fun HomeScreen(
         }
 
         // Recent Activity -> See All opens full Activity Ledger
-        item {
+        item(contentType = "section_header") {
             SectionHeader(
                 title = "Recent Activity",
                 actionLabel = if (ov.recentTransactions.isNotEmpty()) "See all" else null,
@@ -740,7 +784,7 @@ fun HomeScreen(
         }
 
         if (ov.recentTransactions.isEmpty()) {
-            item {
+            item(contentType = "empty_state") {
                 EmptyStateCard(
                     icon = Icons.Rounded.Add,
                     title = "No transactions yet",
@@ -751,19 +795,21 @@ fun HomeScreen(
                 )
             }
         } else {
-            item {
+            item(contentType = "recent_activity") {
                 WawartsCard(
                     modifier = Modifier.padding(horizontal = 14.dp),
+                    cornerRadius = WawartsRadius.Card,
                     padding = PaddingValues(vertical = 8.dp, horizontal = 16.dp)
                 ) {
-                    ov.recentTransactions.take(6).forEachIndexed { idx, tx ->
+                    val recentSix = ov.recentTransactions.take(6)
+                    recentSix.forEachIndexed { idx, tx ->
                         TransactionRow(
                             tx = tx,
                             symbol = sym,
                             hide = hide,
                             onClick = { onEditTransaction(tx) }
                         )
-                        if (idx < ov.recentTransactions.take(6).lastIndex) {
+                        if (idx < recentSix.lastIndex) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -786,25 +832,28 @@ private fun HeaderIconCircle(
 ) {
     val colors = WawartsThemeTokens.colors
     val shadowMod = if (!colors.isDark) {
-        Modifier.shadow(5.dp, CircleShape, ambientColor = Color(0x140F172A), spotColor = Color(0x180F172A))
+        Modifier.shadow(5.dp, CircleShape, ambientColor = colors.shadowAmbient, spotColor = colors.shadowSpot)
     } else Modifier
-    Surface(
-        shape = CircleShape,
-        color = colors.surfaceCard,
-        border = if (colors.isDark) BorderStroke(1.dp, colors.border) else null,
-        modifier = Modifier
-            .size(38.dp)
-            .then(shadowMod)
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(48.dp)
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = colors.textSecondary,
-                modifier = Modifier.size(19.dp)
-            )
+        Surface(
+            shape = CircleShape,
+            color = colors.surfaceCard,
+            border = if (colors.isDark) BorderStroke(1.dp, colors.border) else null,
+            modifier = Modifier
+                .size(38.dp)
+                .then(shadowMod)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
         }
     }
 }
@@ -837,7 +886,7 @@ private fun AiryQuickAction(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = label,
+                contentDescription = null,
                 tint = tint,
                 modifier = Modifier.size(22.dp)
             )
@@ -847,7 +896,9 @@ private fun AiryQuickAction(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
             color = colors.textSecondary,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -860,10 +911,16 @@ private fun MiniWalletCard(
     onClick: () -> Unit
 ) {
     val colors = WawartsThemeTokens.colors
-    val tint = Color(account.colorHex)
-    val shape = RoundedCornerShape(18.dp)
+    val rawTint = Color(account.colorHex)
+    val legibleTint = legibleColorOnSurface(rawTint, colors.isDark)
+    val icon = if (account.iconKey.isNotBlank()) {
+        WawartsIcons.iconFor(account.iconKey)
+    } else {
+        WawartsIcons.forAccountType(account.type)
+    }
+    val shape = RoundedCornerShape(WawartsRadius.Card)
     val shadowMod = if (!colors.isDark) {
-        Modifier.shadow(6.dp, shape, ambientColor = Color(0x140F172A), spotColor = Color(0x180F172A))
+        Modifier.shadow(6.dp, shape, ambientColor = colors.shadowAmbient, spotColor = colors.shadowSpot)
     } else Modifier
 
     Surface(
@@ -885,14 +942,14 @@ private fun MiniWalletCard(
                 Box(
                     modifier = Modifier
                         .size(32.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(tint.copy(alpha = if (colors.isDark) 0.16f else 0.12f)),
+                        .clip(RoundedCornerShape(WawartsRadius.Chip))
+                        .background(rawTint.copy(alpha = if (colors.isDark) 0.16f else 0.12f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = WawartsIcons.forAccountType(account.type),
+                        imageVector = icon,
                         contentDescription = null,
-                        tint = tint,
+                        tint = legibleTint,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -900,7 +957,9 @@ private fun MiniWalletCard(
                     Text(
                         text = account.type.label,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = colors.textTertiary
+                        color = colors.textTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -940,7 +999,9 @@ fun TransactionRow(
         TransactionType.DEBT_PAYMENT -> Icons.Rounded.Handshake to colors.warning
         TransactionType.DEBT_COLLECTION -> Icons.Rounded.Handshake to colors.positive
         TransactionType.ADJUSTMENT -> Icons.Rounded.SwapHoriz to colors.textSecondary
-        TransactionType.EXPENSE -> WawartsIcons.byKey(tx.categoryIconKey) to Color(tx.categoryColorHex ?: 0xFF94A3B8)
+        TransactionType.EXPENSE -> WawartsIcons.byKey(tx.categoryIconKey) to (
+            tx.categoryColorHex?.let { legibleColorOnSurface(Color(it), colors.isDark) } ?: colors.textSecondary
+        )
     }
     val title = when {
         tx.note.isNotBlank() -> tx.note
@@ -980,7 +1041,7 @@ fun TransactionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(WawartsRadius.Control))
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -998,7 +1059,9 @@ fun TransactionRow(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFeatureSettings = NumericFontFeatures
+                ),
                 color = colors.textTertiary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

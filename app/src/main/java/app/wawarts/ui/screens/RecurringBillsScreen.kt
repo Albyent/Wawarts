@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -28,12 +29,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,7 +44,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -83,7 +82,13 @@ import app.wawarts.ui.components.SyncModalSheetStatusBar
 import app.wawarts.ui.components.TabularMoneyText
 import app.wawarts.ui.components.WawartsCard
 import app.wawarts.ui.components.WawartsIcons
+import app.wawarts.ui.components.WawartsSubScreenTopBar
+import app.wawarts.ui.components.wawartsInputColors
+import app.wawarts.ui.components.wawartsSwitchColors
+import app.wawarts.ui.theme.NumericFontFeatures
+import app.wawarts.ui.theme.WawartsRadius
 import app.wawarts.ui.theme.WawartsThemeTokens
+import app.wawarts.ui.theme.legibleColorOnSurface
 import java.time.Instant
 import java.time.ZoneId
 
@@ -148,66 +153,46 @@ fun RecurringBillsScreen(
             .navigationBarsPadding()
     ) {
         // Top App Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = colors.textPrimary
-                    )
-                }
-                Column {
+        WawartsSubScreenTopBar(
+            title = "Recurring Bills",
+            subtitle = "Subscriptions, rent & monthly utilities",
+            onBack = onBack,
+            trailing = {
+                Button(
+                    onClick = {
+                        editingBill = null
+                        showEditor = true
+                    },
+                    shape = RoundedCornerShape(WawartsRadius.Pill),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.accentOn
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 36.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        text = "Recurring Bills",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = colors.textPrimary
-                    )
-                    Text(
-                        text = "Subscriptions, rent & monthly utilities",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
+                        text = "Bill",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            Button(
-                onClick = {
-                    editingBill = null
-                    showEditor = true
-                },
-                shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.accent,
-                    contentColor = colors.accentOn
-                ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                modifier = Modifier.padding(end = 6.dp)
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Bill", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
-            }
-        }
+        )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item(key = "bills_summary") {
+            item(key = "bills_summary", contentType = "bills_hero") {
                 WawartsCard(
                     luminousHero = true,
-                    cornerRadius = 24.dp,
+                    cornerRadius = WawartsRadius.Hero,
                     padding = PaddingValues(20.dp)
                 ) {
                     Row(
@@ -215,7 +200,10 @@ fun RecurringBillsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
                             IconBadge(
                                 icon = Icons.AutoMirrored.Rounded.ReceiptLong,
                                 tint = colors.warning,
@@ -223,20 +211,28 @@ fun RecurringBillsScreen(
                                 iconSize = 18.dp
                             )
                             Spacer(Modifier.width(10.dp))
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "ESTIMATED MONTHLY BILLS",
-                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
-                                    color = colors.textSecondary
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.8.sp
+                                    ),
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "${activeBills.size} active bill${if (activeBills.size == 1) "" else "s"}",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                    color = colors.textTertiary
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = NumericFontFeatures),
+                                    color = colors.textTertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                         if (inChecklistCount > 0) {
+                            Spacer(Modifier.width(8.dp))
                             StatusPill(text = "$inChecklistCount in payday", tint = colors.accent)
                         }
                     }
@@ -276,7 +272,7 @@ fun RecurringBillsScreen(
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum"
+                                    fontFeatureSettings = NumericFontFeatures
                                 ),
                                 color = colors.textSecondary
                             )
@@ -286,7 +282,7 @@ fun RecurringBillsScreen(
             }
 
             if (state.recurringBills.isEmpty()) {
-                item(key = "empty_bills") {
+                item(key = "empty_bills", contentType = "empty_state") {
                     EmptyStateCard(
                         icon = Icons.AutoMirrored.Rounded.ReceiptLong,
                         title = "No recurring bills yet",
@@ -300,10 +296,10 @@ fun RecurringBillsScreen(
                 }
             } else {
                 if (activeBills.isNotEmpty()) {
-                    item(key = "active_bills_header") {
+                    item(key = "active_bills_header", contentType = "section_header") {
                         SectionHeader(title = "Active Bills · ${activeBills.size}")
                     }
-                    items(activeBills, key = { "bill_${it.id}" }) { bill ->
+                    items(activeBills, key = { "bill_${it.id}" }, contentType = { "bill_card" }) { bill ->
                         RecurringBillCard(
                             bill = bill,
                             symbol = sym,
@@ -318,10 +314,10 @@ fun RecurringBillsScreen(
                 }
 
                 if (pausedBills.isNotEmpty()) {
-                    item(key = "paused_bills_header") {
+                    item(key = "paused_bills_header", contentType = "section_header") {
                         SectionHeader(title = "Paused Bills · ${pausedBills.size}")
                     }
-                    items(pausedBills, key = { "paused_${it.id}" }) { bill ->
+                    items(pausedBills, key = { "paused_${it.id}" }, contentType = { "bill_card" }) { bill ->
                         RecurringBillCard(
                             bill = bill,
                             symbol = sym,
@@ -376,7 +372,7 @@ private fun RecurringBillCard(
     val colors = WawartsThemeTokens.colors
     val haptics = LocalHapticFeedback.current
     val dueInfo = if (bill.isActive) DateFormatters.dueBadgeText(bill.nextDueEpochDay) else null
-    val iconTint = Color(bill.categoryColorHex ?: 0xFFF59E0BL)
+    val iconTint = bill.categoryColorHex?.let { Color(it) } ?: colors.warning
     val lastPaidText = remember(bill.lastPaidEpochMs) {
         bill.lastPaidEpochMs?.let { ms ->
             val d = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -386,7 +382,7 @@ private fun RecurringBillCard(
 
     WawartsCard(
         onClick = onEdit,
-        containerColor = if (bill.isActive) colors.surfaceCard else colors.surfaceCard.copy(alpha = 0.72f),
+        containerColor = if (bill.isActive) colors.surfaceCard else colors.surfaceMuted,
         padding = PaddingValues(16.dp)
     ) {
         Row(
@@ -457,7 +453,7 @@ private fun RecurringBillCard(
                 StatusPill(text = "Reminder on", tint = colors.info)
             }
             bill.categoryName?.let { cat ->
-                StatusPill(text = cat, tint = iconTint)
+                StatusPill(text = cat, tint = legibleColorOnSurface(iconTint, colors.isDark))
             }
         }
 
@@ -470,21 +466,28 @@ private fun RecurringBillCard(
         ) {
             Text(
                 text = lastPaidText ?: "Not logged yet",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.textTertiary
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = NumericFontFeatures),
+                color = colors.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+            Spacer(Modifier.width(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = onEdit,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(WawartsRadius.Chip),
                     border = BorderStroke(1.dp, colors.borderStrong),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.height(34.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) {
                     Text(
                         text = "Edit",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.textSecondary
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (bill.isActive) {
@@ -493,19 +496,22 @@ private fun RecurringBillCard(
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onLogPaid()
                         },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(WawartsRadius.Chip),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accentSoft,
                             contentColor = colors.accent
                         ),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                        modifier = Modifier.height(34.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.heightIn(min = 36.dp)
                     ) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(5.dp))
                         Text(
                             text = "Log Paid",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -541,13 +547,15 @@ private fun MarkRecurringBillPaidSheet(
         )
     }
     var note by remember { mutableStateOf("") }
+    var submitted by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surfaceCard,
         contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = WawartsRadius.Sheet, topEnd = WawartsRadius.Sheet),
+        modifier = Modifier.statusBarsPadding()
     ) {
         SyncModalSheetStatusBar()
         Column(
@@ -577,10 +585,10 @@ private fun MarkRecurringBillPaidSheet(
                 onValueChange = { amountText = it },
                 label = { Text("Amount Paid ($currencySymbol)") },
                 singleLine = true,
-                textStyle = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                textStyle = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = NumericFontFeatures),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                shape = RoundedCornerShape(12.dp),
-                colors = wawartsTextFieldColors(),
+                shape = RoundedCornerShape(WawartsRadius.Control),
+                colors = wawartsInputColors(),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -612,8 +620,8 @@ private fun MarkRecurringBillPaidSheet(
                 label = { Text("Note (optional)") },
                 placeholder = { Text(bill.name) },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = wawartsTextFieldColors(),
+                shape = RoundedCornerShape(WawartsRadius.Control),
+                colors = wawartsInputColors(),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -622,12 +630,14 @@ private fun MarkRecurringBillPaidSheet(
             val parsedAmount = MoneyFormatter.parseToMinor(amountText) ?: 0L
             Button(
                 onClick = {
+                    if (submitted) return@Button
+                    submitted = true
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onConfirm(selectedAccountId, parsedAmount, note.trim())
                     onDismiss()
                 },
-                enabled = parsedAmount > 0L && selectedAccountId != 0L,
-                shape = RoundedCornerShape(14.dp),
+                enabled = !submitted && parsedAmount > 0L && selectedAccountId != 0L,
+                shape = RoundedCornerShape(WawartsRadius.Button),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accent,
                     contentColor = colors.accentOn
@@ -638,7 +648,10 @@ private fun MarkRecurringBillPaidSheet(
             ) {
                 Text(
                     text = "Confirm Bill Paid",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.height(14.dp))
@@ -669,6 +682,7 @@ private fun RecurringBillEditorSheet(
     onDelete: (Long) -> Unit
 ) {
     val colors = WawartsThemeTokens.colors
+    val haptics = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val activeAccounts = remember(accounts) { accounts.filter { !it.isArchived } }
     val expenseCategories = remember(categories) {
@@ -693,13 +707,15 @@ private fun RecurringBillEditorSheet(
     var includeInPayday by remember { mutableStateOf(editing?.includeInPaydayChecklist ?: true) }
     var reminderEnabled by remember { mutableStateOf(editing?.reminderEnabled ?: true) }
     var isActive by remember { mutableStateOf(editing?.isActive ?: true) }
+    var submitted by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.surfaceCard,
         contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = WawartsRadius.Sheet, topEnd = WawartsRadius.Sheet),
+        modifier = Modifier.statusBarsPadding()
     ) {
         SyncModalSheetStatusBar()
         Column(
@@ -754,8 +770,8 @@ private fun RecurringBillEditorSheet(
                 label = { Text("Bill Name") },
                 placeholder = { Text("e.g. WiFi, Rent, Electricity") },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = wawartsTextFieldColors(),
+                shape = RoundedCornerShape(WawartsRadius.Control),
+                colors = wawartsInputColors(),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -768,10 +784,10 @@ private fun RecurringBillEditorSheet(
                     label = { Text("Amount ($currencySymbol)") },
                     placeholder = { Text("0.00") },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = NumericFontFeatures),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = wawartsTextFieldColors(),
+                    shape = RoundedCornerShape(WawartsRadius.Control),
+                    colors = wawartsInputColors(),
                     modifier = Modifier.weight(1.4f)
                 )
                 OutlinedTextField(
@@ -780,10 +796,10 @@ private fun RecurringBillEditorSheet(
                     label = { Text("Due Day") },
                     placeholder = { Text("1-31") },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = NumericFontFeatures),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = wawartsTextFieldColors(),
+                    shape = RoundedCornerShape(WawartsRadius.Control),
+                    colors = wawartsInputColors(),
                     modifier = Modifier.weight(0.8f)
                 )
             }
@@ -894,10 +910,7 @@ private fun RecurringBillEditorSheet(
                 Switch(
                     checked = includeInPayday,
                     onCheckedChange = { includeInPayday = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.accentOn,
-                        checkedTrackColor = colors.accent
-                    )
+                    colors = wawartsSwitchColors()
                 )
             }
 
@@ -932,10 +945,7 @@ private fun RecurringBillEditorSheet(
                 Switch(
                     checked = reminderEnabled,
                     onCheckedChange = { reminderEnabled = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.accentOn,
-                        checkedTrackColor = colors.accent
-                    )
+                    colors = wawartsSwitchColors()
                 )
             }
 
@@ -958,10 +968,7 @@ private fun RecurringBillEditorSheet(
                     Switch(
                         checked = isActive,
                         onCheckedChange = { isActive = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.accentOn,
-                            checkedTrackColor = colors.accent
-                        )
+                        colors = wawartsSwitchColors()
                     )
                 }
             }
@@ -972,6 +979,9 @@ private fun RecurringBillEditorSheet(
             val parsedDay = (dueDayText.toIntOrNull() ?: 15).coerceIn(1, 31)
             Button(
                 onClick = {
+                    if (submitted) return@Button
+                    submitted = true
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onSave(
                         editing?.id ?: 0L,
                         name.trim(),
@@ -986,8 +996,8 @@ private fun RecurringBillEditorSheet(
                     )
                     onDismiss()
                 },
-                enabled = name.isNotBlank() && parsedAmount > 0L,
-                shape = RoundedCornerShape(14.dp),
+                enabled = !submitted && name.isNotBlank() && parsedAmount > 0L,
+                shape = RoundedCornerShape(WawartsRadius.Button),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accent,
                     contentColor = colors.accentOn
@@ -998,7 +1008,10 @@ private fun RecurringBillEditorSheet(
             ) {
                 Text(
                     text = if (editing == null) "Save Recurring Bill" else "Update Recurring Bill",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.height(14.dp))

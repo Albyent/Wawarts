@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,20 +61,25 @@ import app.wawarts.ui.components.StatusPill
 import app.wawarts.ui.components.TabularMoneyText
 import app.wawarts.ui.components.WawartsCard
 import app.wawarts.ui.components.WawartsIcons
+import app.wawarts.ui.theme.NumericFontFeatures
+import app.wawarts.ui.theme.WawartsRadius
 import app.wawarts.ui.theme.WawartsThemeTokens
+import app.wawarts.ui.theme.legibleColorOnSurface
 import kotlin.math.roundToInt
 
 @Composable
 fun StatsScreen(
     state: WawartsUiState,
     onSelectRange: (StatsRange) -> Unit,
-    onSelectCategory: (CategorySpendSummary) -> Unit
+    onSelectCategory: (CategorySpendSummary) -> Unit,
+    onLogExpense: () -> Unit = {}
 ) {
     val colors = WawartsThemeTokens.colors
     val haptics = LocalHapticFeedback.current
     val sym = state.settings.currencySymbol
     val hide = state.settings.hideBalances
     val stats = state.stats
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     var barChartMode by remember { mutableIntStateOf(0) } // 0 = Period spending, 1 = 6M Spent vs Income
     var selectedDonutCatId by remember(stats.range) { mutableStateOf<Long?>(null) }
@@ -87,12 +95,12 @@ fun StatsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 104.dp + navBottom),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Header
-        item {
-            Column {
+        item(contentType = "header") {
+            Column(modifier = Modifier.padding(horizontal = 2.dp)) {
                 Text(
                     text = "Statistics",
                     style = MaterialTheme.typography.headlineMedium,
@@ -100,14 +108,16 @@ fun StatsScreen(
                 )
                 Text(
                     text = stats.rangeSubtitle,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFeatureSettings = NumericFontFeatures
+                    ),
                     color = colors.textSecondary
                 )
             }
         }
 
         // Period Selector Strip (Payday Cycle group shown only when Payday Cycles are enabled)
-        item {
+        item(contentType = "range_strip") {
             val showCycles = state.settings.paydayChecklistEnabled
             Row(
                 modifier = Modifier
@@ -151,7 +161,7 @@ fun StatsScreen(
         }
 
         // 2x2 KPI Bento Grid + Net Cash Flow subtitle strip
-        item {
+        item(contentType = "kpi_grid") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -202,27 +212,31 @@ fun StatsScreen(
 
                 // Net Cash Flow subtitle row
                 WawartsCard(
-                    cornerRadius = 16.dp,
-                    padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                    cornerRadius = WawartsRadius.Card,
+                    padding = PaddingValues(16.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Net Cash Flow",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.textPrimary
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Income minus living spend & debt repaid",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = colors.textTertiary
+                                color = colors.textTertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(12.dp))
                         TabularMoneyText(
                             amountMinor = stats.netCashFlowMinor,
                             symbol = sym,
@@ -239,8 +253,11 @@ fun StatsScreen(
         }
 
         // 1. Income Allocation Split Card
-        item {
-            WawartsCard(padding = PaddingValues(18.dp)) {
+        item(contentType = "income_split") {
+            WawartsCard(
+                cornerRadius = WawartsRadius.Card,
+                padding = PaddingValues(18.dp)
+            ) {
                 Text(
                     text = "Income Allocation Split",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -265,10 +282,10 @@ fun StatsScreen(
         }
 
         // 2. Spending Breakdown Bar Chart Card
-        item {
+        item(contentType = "spending_bars") {
             WawartsCard(
                 luminousHero = true,
-                cornerRadius = 22.dp,
+                cornerRadius = WawartsRadius.Hero,
                 padding = PaddingValues(18.dp)
             ) {
                 Row(
@@ -300,19 +317,24 @@ fun StatsScreen(
 
         // 3. By Category Donut Chart + Clickable Rows
         if (stats.categoryBreakdown.isEmpty()) {
-            item {
+            item(contentType = "empty_state") {
                 EmptyStateCard(
                     icon = Icons.Rounded.BarChart,
                     title = "No spending data in this period",
-                    subtitle = "Record expenses to see your category ring chart, spending pace, and top categories."
+                    subtitle = "Record expenses to see your category ring chart, spending pace, and top categories.",
+                    actionLabel = "Log Expense",
+                    onAction = onLogExpense
                 )
             }
         } else {
-            item {
+            item(contentType = "by_category") {
                 val showMonthlyLimits = state.statsRange == StatsRange.THIS_MONTH ||
                     state.statsRange == StatsRange.CURRENT_CYCLE
-                WawartsCard(padding = PaddingValues(18.dp)) {
-                    Column {
+                WawartsCard(
+                    cornerRadius = WawartsRadius.Card,
+                    padding = PaddingValues(vertical = 18.dp, horizontal = 10.dp)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 8.dp)) {
                         Text(
                             text = "By Category",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -327,19 +349,22 @@ fun StatsScreen(
 
                     Spacer(Modifier.height(12.dp))
 
-                    CategoryDonutChart(
-                        categories = stats.categoryBreakdown,
-                        totalSpentMinor = stats.totalSpentMinor,
-                        currencySymbol = sym,
-                        hideBalances = hide,
-                        selectedCategoryId = selectedDonutCatId,
-                        onSelectCategory = { selectedDonutCatId = it?.categoryId }
-                    )
+                    Box(modifier = Modifier.padding(horizontal = 8.dp)) {
+                        CategoryDonutChart(
+                            categories = stats.categoryBreakdown,
+                            totalSpentMinor = stats.totalSpentMinor,
+                            currencySymbol = sym,
+                            hideBalances = hide,
+                            selectedCategoryId = selectedDonutCatId,
+                            onSelectCategory = { selectedDonutCatId = it?.categoryId }
+                        )
+                    }
 
                     Spacer(Modifier.height(14.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = 8.dp)
                             .height(1.dp)
                             .background(colors.border)
                     )
@@ -347,6 +372,7 @@ fun StatsScreen(
 
                     stats.categoryBreakdown.forEachIndexed { idx, cat ->
                         val isHighlighted = selectedDonutCatId == cat.categoryId
+                        val catColor = Color(cat.colorHex)
                         val limit = cat.monthlyLimitMinor
                         val limitRatio = if (limit != null && limit > 0L) {
                             (cat.spentMinor.toFloat() / limit.toFloat()).coerceIn(0f, 1.5f)
@@ -355,15 +381,15 @@ fun StatsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(WawartsRadius.Control))
                                 .background(if (isHighlighted) colors.surfaceElevated else Color.Transparent)
                                 .clickable { onSelectCategory(cat) }
-                                .padding(vertical = 10.dp, horizontal = 6.dp),
+                                .padding(vertical = 10.dp, horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconBadge(
                                 icon = WawartsIcons.byKey(cat.iconKey),
-                                tint = Color(cat.colorHex),
+                                tint = legibleColorOnSurface(catColor, colors.isDark),
                                 size = 36.dp,
                                 iconSize = 18.dp
                             )
@@ -398,14 +424,18 @@ fun StatsScreen(
                                 ) {
                                     Text(
                                         text = "${cat.transactionCount} txn${if (cat.transactionCount == 1) "" else "s"} · ${(cat.shareFraction * 100f).roundToInt()}%",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = NumericFontFeatures
+                                        ),
                                         color = colors.textTertiary
                                     )
                                     if (limit != null && limit > 0L && showMonthlyLimits) {
                                         val over = cat.spentMinor > limit
                                         Text(
                                             text = "Limit ${MoneyFormatter.format(limit, sym, hide, false)}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFeatureSettings = NumericFontFeatures
+                                            ),
                                             color = if (over) colors.negative else colors.textSecondary
                                         )
                                     }
@@ -415,20 +445,20 @@ fun StatsScreen(
                                     val barColor = when {
                                         limitRatio >= 1f -> colors.negative
                                         limitRatio >= 0.8f -> colors.warning
-                                        else -> Color(cat.colorHex)
+                                        else -> catColor
                                     }
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(4.dp)
-                                            .clip(RoundedCornerShape(2.dp))
+                                            .clip(RoundedCornerShape(WawartsRadius.Pill))
                                             .background(colors.surfaceElevated)
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(limitRatio.coerceAtMost(1f))
                                                 .height(4.dp)
-                                                .clip(RoundedCornerShape(2.dp))
+                                                .clip(RoundedCornerShape(WawartsRadius.Pill))
                                                 .background(barColor)
                                         )
                                     }
@@ -439,6 +469,7 @@ fun StatsScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .padding(horizontal = 8.dp)
                                     .height(1.dp)
                                     .background(colors.border.copy(alpha = 0.5f))
                             )
@@ -450,11 +481,14 @@ fun StatsScreen(
 
         // 4. Daily Burn Rate & Spending Pace Card
         if (stats.pacePoints.isNotEmpty()) {
-            item {
+            item(contentType = "spending_pace") {
                 val latestPace = stats.pacePoints.last()
                 val hasPaceTarget = latestPace.targetCumulativeMinor > 0L
                 val onTrack = latestPace.cumulativeSpentMinor <= latestPace.targetCumulativeMinor
-                WawartsCard(padding = PaddingValues(18.dp)) {
+                WawartsCard(
+                    cornerRadius = WawartsRadius.Card,
+                    padding = PaddingValues(18.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -494,8 +528,11 @@ fun StatsScreen(
 
         // 5. Debt vs Savings 6-Month Trend Card
         if (stats.debtSavingsTrends.isNotEmpty()) {
-            item {
-                WawartsCard(padding = PaddingValues(18.dp)) {
+            item(contentType = "debt_savings_trend") {
+                WawartsCard(
+                    cornerRadius = WawartsRadius.Card,
+                    padding = PaddingValues(18.dp)
+                ) {
                     Text(
                         text = "Debt vs Savings Trend",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -518,11 +555,17 @@ fun StatsScreen(
 
         // 6. Most Used Wallets Breakdown Card
         if (stats.accountBreakdown.isNotEmpty()) {
-            item {
-                SectionHeader(title = "Most Used Wallets")
+            item(contentType = "section_header") {
+                SectionHeader(
+                    title = "Most Used Wallets",
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
             }
-            item {
-                WawartsCard(padding = PaddingValues(16.dp)) {
+            item(contentType = "wallet_breakdown") {
+                WawartsCard(
+                    cornerRadius = WawartsRadius.Card,
+                    padding = PaddingValues(16.dp)
+                ) {
                     stats.accountBreakdown.forEachIndexed { idx, acc ->
                         Row(
                             modifier = Modifier
@@ -554,7 +597,9 @@ fun StatsScreen(
                                     Spacer(Modifier.width(8.dp))
                                     Text(
                                         text = "${(acc.shareFraction * 100f).roundToInt()}%",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = NumericFontFeatures
+                                        ),
                                         color = colors.textTertiary
                                     )
                                     Spacer(Modifier.width(8.dp))
@@ -571,14 +616,14 @@ fun StatsScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(4.dp)
-                                        .clip(RoundedCornerShape(2.dp))
+                                        .clip(RoundedCornerShape(WawartsRadius.Pill))
                                         .background(colors.surfaceElevated)
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth(acc.shareFraction.coerceIn(0.03f, 1f))
                                             .height(4.dp)
-                                            .clip(RoundedCornerShape(2.dp))
+                                            .clip(RoundedCornerShape(WawartsRadius.Pill))
                                             .background(Color(acc.colorHex))
                                     )
                                 }
@@ -601,7 +646,7 @@ private fun RangeFilterPill(
     onClick: () -> Unit
 ) {
     val colors = WawartsThemeTokens.colors
-    val pillShape = RoundedCornerShape(999.dp)
+    val pillShape = RoundedCornerShape(WawartsRadius.Pill)
     Surface(
         shape = pillShape,
         color = if (selected) colors.accentSoft else colors.surfaceCard,
@@ -623,6 +668,9 @@ private fun RangeFilterPill(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             ),
             color = if (selected) colors.accent else colors.textSecondary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
         )
     }
@@ -639,7 +687,11 @@ private fun StatKpiTile(
     modifier: Modifier = Modifier
 ) {
     val colors = WawartsThemeTokens.colors
-    WawartsCard(modifier = modifier, padding = PaddingValues(15.dp)) {
+    WawartsCard(
+        modifier = modifier,
+        cornerRadius = WawartsRadius.Card,
+        padding = PaddingValues(16.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier

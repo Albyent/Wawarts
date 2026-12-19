@@ -26,10 +26,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Checklist
@@ -40,13 +40,12 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,13 +60,23 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.wawarts.domain.AccentPalette
 import app.wawarts.domain.CategoryItem
 import app.wawarts.domain.CategoryKind
+import app.wawarts.domain.DateFormatters
 import app.wawarts.domain.MoneyFormatter
 import app.wawarts.domain.SupportedCurrencies
 import app.wawarts.domain.ThemeMode
@@ -78,8 +87,14 @@ import app.wawarts.ui.components.SectionHeader
 import app.wawarts.ui.components.SegmentedPillBar
 import app.wawarts.ui.components.WawartsCard
 import app.wawarts.ui.components.WawartsIcons
+import app.wawarts.ui.components.WawartsSubScreenTopBar
+import app.wawarts.ui.components.wawartsSwitchColors
+import app.wawarts.ui.theme.NumericFontFeatures
+import app.wawarts.ui.theme.WawartsRadius
 import app.wawarts.ui.theme.WawartsThemeTokens
 import app.wawarts.ui.theme.isDynamicColorSupported
+import java.time.Instant
+import java.time.ZoneId
 
 private val ReminderLeadOptions = listOf(
     0 to "Same day",
@@ -108,22 +123,54 @@ fun SettingsScreen(
     onEditCategory: (CategoryItem) -> Unit,
     onExportJsonBackup: () -> Unit,
     onRestoreJsonBackup: () -> Unit,
-    onExportCsv: () -> Unit
+    onExportCsv: () -> Unit,
+    lastBackupEpochMs: Long? = null
 ) {
     val colors = WawartsThemeTokens.colors
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
     val settings = state.settings
     val sym = settings.currencySymbol
     val hide = settings.hideBalances
 
     val dynamicSupported = remember { isDynamicColorSupported() }
-    val canAuthenticate = remember(context) { AppLockManager.canAuthenticate(context) }
+    var canAuthenticate by remember(context) { mutableStateOf(AppLockManager.canAuthenticate(context)) }
+    var hasNotificationPermission by remember(context) {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
     var notificationPermissionDenied by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canAuthenticate = AppLockManager.canAuthenticate(context)
+                hasNotificationPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                if (hasNotificationPermission) {
+                    notificationPermissionDenied = false
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        hasNotificationPermission = granted
         if (granted) {
             notificationPermissionDenied = false
             onUpdateReminders(true, settings.reminderDaysBefore)
@@ -135,6 +182,17 @@ fun SettingsScreen(
     val activeBillCount = state.recurringBills.count { it.isActive }
     val expenseCats = state.categories.filter { !it.isArchived && it.kind == CategoryKind.EXPENSE }
     val incomeCats = state.categories.filter { !it.isArchived && it.kind == CategoryKind.INCOME }
+    val lastBackupSubtitle = remember(lastBackupEpochMs) {
+        if (lastBackupEpochMs != null && lastBackupEpochMs > 0L) {
+            val epochDay = Instant.ofEpochMilli(lastBackupEpochMs)
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+                .toEpochDay()
+            "Last backed up ${DateFormatters.formatShortDate(epochDay)}"
+        } else {
+            "Never backed up yet"
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -143,26 +201,10 @@ fun SettingsScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = colors.textPrimary
-                )
-            }
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = "Settings",
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.textPrimary
-            )
-        }
+        WawartsSubScreenTopBar(
+            title = "Settings",
+            onBack = onBack
+        )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -170,8 +212,8 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Appearance
-            item { SectionHeader(title = "Appearance") }
-            item {
+            item(key = "sec_appearance", contentType = "section_header") { SectionHeader(title = "Appearance") }
+            item(key = "card_appearance", contentType = "settings_card") {
                 WawartsCard(padding = PaddingValues(16.dp)) {
                     Text(
                         text = "Theme",
@@ -204,7 +246,7 @@ fun SettingsScreen(
                                 rowPalettes.forEach { pal ->
                                     val isDynamic = pal == AccentPalette.DYNAMIC
                                     val isEnabled = !isDynamic || dynamicSupported
-                                    val selected = pal == settings.accentPalette && isEnabled
+                                    val isSelected = pal == settings.accentPalette && isEnabled
                                     val swatchColor = Color(if (colors.isDark) pal.darkPrimaryHex else pal.lightPrimaryHex)
                                     val dynamicBrush = Brush.linearGradient(
                                         colors = listOf(
@@ -219,10 +261,15 @@ fun SettingsScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .alpha(if (isEnabled) 1f else 0.45f)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable(enabled = isEnabled) {
+                                            .clip(RoundedCornerShape(WawartsRadius.Control))
+                                            .clickable(enabled = isEnabled, role = Role.Button) {
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onSelectAccentPalette(pal)
+                                            }
+                                            .semantics {
+                                                contentDescription = pal.label
+                                                selected = isSelected
+                                                role = Role.Button
                                             }
                                             .padding(vertical = 4.dp, horizontal = 2.dp)
                                     ) {
@@ -242,17 +289,17 @@ fun SettingsScreen(
                                                     }
                                                 )
                                                 .then(
-                                                    if (selected) Modifier.border(2.dp, colors.textPrimary, CircleShape)
+                                                    if (isSelected) Modifier.border(2.dp, colors.textPrimary, CircleShape)
                                                     else Modifier
                                                 ),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             when {
-                                                selected -> {
+                                                isSelected -> {
                                                     Icon(
                                                         imageVector = Icons.Rounded.Check,
                                                         contentDescription = null,
-                                                        tint = if (colors.isDark) Color(0xFF0A0D12) else Color.White,
+                                                        tint = if (colors.isDark) colors.canvas else colors.accentOn,
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                 }
@@ -270,15 +317,20 @@ fun SettingsScreen(
                                         Text(
                                             text = pal.label,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (selected) colors.textPrimary else colors.textTertiary,
-                                            maxLines = 1
+                                            color = if (isSelected) colors.textPrimary else colors.textTertiary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         if (isDynamic && !dynamicSupported) {
                                             Text(
                                                 text = "Android 12+",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                ),
                                                 color = colors.textTertiary,
-                                                maxLines = 1
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -290,45 +342,50 @@ fun SettingsScreen(
             }
 
             // 2. Budget, Payday & Recurring Bills
-            item { SectionHeader(title = "Budget, Payday & Bills") }
-            item {
-                WawartsCard(padding = PaddingValues(16.dp)) {
-                    Text(
-                        text = "Currency",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.textSecondary
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        SupportedCurrencies.forEach { curr ->
-                            val selected = curr.code == settings.currencyCode
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (selected) colors.accentSoft else colors.surfaceElevated,
-                                border = BorderStroke(1.dp, if (selected) colors.accent else colors.border),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSelectCurrency(curr.code, curr.symbol)
-                                    }
-                            ) {
-                                Text(
-                                    text = "${curr.symbol} ${curr.code}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (selected) colors.accent else colors.textSecondary,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                                )
+            item(key = "sec_budget", contentType = "section_header") { SectionHeader(title = "Budget, Payday & Bills") }
+            item(key = "card_budget", contentType = "settings_card") {
+                WawartsCard(padding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text(
+                            text = "Currency",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SupportedCurrencies.forEach { curr ->
+                                val isSelected = curr.code == settings.currencyCode
+                                Surface(
+                                    shape = RoundedCornerShape(WawartsRadius.Chip),
+                                    color = if (isSelected) colors.accentSoft else colors.surfaceElevated,
+                                    border = BorderStroke(1.dp, if (isSelected) colors.accent else colors.border),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(WawartsRadius.Chip))
+                                        .clickable(role = Role.Button) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSelectCurrency(curr.code, curr.symbol)
+                                        }
+                                ) {
+                                    Text(
+                                        text = "${curr.symbol} ${curr.code}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (isSelected) colors.accent else colors.textSecondary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                    )
+                                }
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(16.dp))
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(14.dp))
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(1.dp).background(colors.border))
+                    Spacer(Modifier.height(4.dp))
 
                     SettingsValueRow(
                         title = "Monthly Spending Budget",
@@ -339,7 +396,7 @@ fun SettingsScreen(
                         },
                         onClick = onEditBudget
                     )
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border.copy(alpha = 0.5f)))
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(1.dp).background(colors.border.copy(alpha = 0.5f)))
                     SettingsValueRow(
                         title = "Payday Plan & Income",
                         value = if (settings.stipendAmountMinor > 0L) {
@@ -349,14 +406,14 @@ fun SettingsScreen(
                         },
                         onClick = onConfigurePayday
                     )
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border.copy(alpha = 0.5f)))
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(1.dp).background(colors.border.copy(alpha = 0.5f)))
                     SettingsValueRow(
                         title = "Recurring Bills & Subscriptions",
                         value = if (activeBillCount > 0) "$activeBillCount active" else "Manage",
                         onClick = onOpenRecurringBills
                     )
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border.copy(alpha = 0.5f)))
-                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(1.dp).background(colors.border.copy(alpha = 0.5f)))
+                    Spacer(Modifier.height(4.dp))
                     SettingsSwitchRow(
                         icon = Icons.Rounded.Checklist,
                         tint = colors.accent,
@@ -373,9 +430,9 @@ fun SettingsScreen(
             }
 
             // 3. Due-Date Reminders
-            item { SectionHeader(title = "Due-Date Reminders") }
-            item {
-                WawartsCard(padding = PaddingValues(16.dp)) {
+            item(key = "sec_reminders", contentType = "section_header") { SectionHeader(title = "Due-Date Reminders") }
+            item(key = "card_reminders", contentType = "settings_card") {
+                WawartsCard(padding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)) {
                     SettingsSwitchRow(
                         icon = Icons.Rounded.NotificationsActive,
                         tint = colors.accent,
@@ -393,6 +450,7 @@ fun SettingsScreen(
                                     context,
                                     Manifest.permission.POST_NOTIFICATIONS
                                 ) == PackageManager.PERMISSION_GRANTED
+                                hasNotificationPermission = granted
                                 if (granted) {
                                     notificationPermissionDenied = false
                                     onUpdateReminders(true, settings.reminderDaysBefore)
@@ -405,54 +463,76 @@ fun SettingsScreen(
                         }
                     )
 
-                    if (notificationPermissionDenied) {
-                        Spacer(Modifier.height(6.dp))
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        settings.remindersEnabled && !hasNotificationPermission
+                    ) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Permission needed — tap to grant",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.warning,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(WawartsRadius.Chip))
+                                .clickable(role = Role.Button) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                    } else if (notificationPermissionDenied) {
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = "Notification permission is required on Android 13+. Grant it in Android Settings to enable reminders.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.warning
+                            color = colors.warning,
+                            modifier = Modifier.padding(horizontal = 8.dp)
                         )
                     }
 
-                    Spacer(Modifier.height(14.dp))
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border.copy(alpha = 0.5f)))
+                    Spacer(Modifier.height(10.dp))
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(1.dp).background(colors.border.copy(alpha = 0.5f)))
                     Spacer(Modifier.height(12.dp))
 
-                    Text(
-                        text = "Notify before due date",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.textSecondary
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .alpha(if (settings.remindersEnabled) 1f else 0.5f),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ReminderLeadOptions.forEach { (days, label) ->
-                            val selected = settings.reminderDaysBefore == days
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (selected) colors.accentSoft else colors.surfaceElevated,
-                                border = BorderStroke(1.dp, if (selected) colors.accent else colors.border),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onUpdateReminders(settings.remindersEnabled, days)
-                                    }
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = if (selected) colors.accent else colors.textSecondary,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
-                                )
+                    Column(modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text(
+                            text = "Notify before due date",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .alpha(if (settings.remindersEnabled) 1f else 0.5f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ReminderLeadOptions.forEach { (days, label) ->
+                                val isSelected = settings.reminderDaysBefore == days
+                                Surface(
+                                    shape = RoundedCornerShape(WawartsRadius.Chip),
+                                    color = if (isSelected) colors.accentSoft else colors.surfaceElevated,
+                                    border = BorderStroke(1.dp, if (isSelected) colors.accent else colors.border),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(WawartsRadius.Chip))
+                                        .clickable(role = Role.Button) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onUpdateReminders(settings.remindersEnabled, days)
+                                        }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = NumericFontFeatures
+                                        ),
+                                        color = if (isSelected) colors.accent else colors.textSecondary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -460,9 +540,9 @@ fun SettingsScreen(
             }
 
             // 4. Security & Privacy (Strictly optional)
-            item { SectionHeader(title = "Security & Privacy") }
-            item {
-                WawartsCard(padding = PaddingValues(16.dp)) {
+            item(key = "sec_security", contentType = "section_header") { SectionHeader(title = "Security & Privacy") }
+            item(key = "card_security", contentType = "settings_card") {
+                WawartsCard(padding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
                     SettingsSwitchRow(
                         icon = Icons.Rounded.Fingerprint,
                         tint = colors.info,
@@ -479,17 +559,18 @@ fun SettingsScreen(
                     )
 
                     if (!canAuthenticate) {
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = "Device screen lock isn't set up. Add a PIN, pattern, fingerprint, or face unlock in Android Settings first.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.textTertiary
+                            color = colors.textTertiary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
 
-                    Spacer(Modifier.height(10.dp))
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border.copy(alpha = 0.5f)))
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(1.dp).background(colors.border.copy(alpha = 0.5f)))
+                    Spacer(Modifier.height(4.dp))
 
                     SettingsSwitchRow(
                         icon = Icons.Rounded.Shield,
@@ -507,22 +588,22 @@ fun SettingsScreen(
             }
 
             // 5. Categories & Limits
-            item {
+            item(key = "sec_expense_cats", contentType = "section_header") {
                 SectionHeader(
                     title = "Expense Categories & Limits",
                     actionLabel = "+ Add",
                     onActionClick = { onAddCategory(CategoryKind.EXPENSE) }
                 )
             }
-            item {
-                WawartsCard(padding = PaddingValues(vertical = 6.dp, horizontal = 14.dp)) {
+            item(key = "card_expense_cats", contentType = "settings_list_card") {
+                WawartsCard(padding = PaddingValues(vertical = 6.dp, horizontal = 8.dp)) {
                     expenseCats.forEachIndexed { idx, cat ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(WawartsRadius.Control))
                                 .clickable { onEditCategory(cat) }
-                                .padding(vertical = 9.dp),
+                                .padding(horizontal = 8.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconBadge(
@@ -536,39 +617,45 @@ fun SettingsScreen(
                                 text = cat.name,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+                            Spacer(Modifier.width(10.dp))
                             Text(
                                 text = cat.monthlyLimitMinor?.let {
                                     "Limit ${MoneyFormatter.format(it, sym, hide, false)}"
                                 } ?: "No limit",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                color = if (cat.monthlyLimitMinor != null) colors.accent else colors.textTertiary
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = NumericFontFeatures),
+                                color = if (cat.monthlyLimitMinor != null) colors.accent else colors.textTertiary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         if (idx < expenseCats.lastIndex) {
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border.copy(alpha = 0.5f)))
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(1.dp).background(colors.border.copy(alpha = 0.5f)))
                         }
                     }
                 }
             }
 
-            item {
+            item(key = "sec_income_cats", contentType = "section_header") {
                 SectionHeader(
                     title = "Income Categories",
                     actionLabel = "+ Add",
                     onActionClick = { onAddCategory(CategoryKind.INCOME) }
                 )
             }
-            item {
-                WawartsCard(padding = PaddingValues(vertical = 6.dp, horizontal = 14.dp)) {
+            item(key = "card_income_cats", contentType = "settings_list_card") {
+                WawartsCard(padding = PaddingValues(vertical = 6.dp, horizontal = 8.dp)) {
                     incomeCats.forEachIndexed { idx, cat ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(WawartsRadius.Control))
                                 .clickable { onEditCategory(cat) }
-                                .padding(vertical = 9.dp),
+                                .padding(horizontal = 8.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconBadge(
@@ -582,28 +669,30 @@ fun SettingsScreen(
                                 text = cat.name,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                         }
                         if (idx < incomeCats.lastIndex) {
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border.copy(alpha = 0.5f)))
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(1.dp).background(colors.border.copy(alpha = 0.5f)))
                         }
                     }
                 }
             }
 
             // 6. Data, Backup & Export
-            item { SectionHeader(title = "Backup & Export") }
-            item {
-                WawartsCard(padding = PaddingValues(vertical = 6.dp, horizontal = 14.dp)) {
+            item(key = "sec_backup", contentType = "section_header") { SectionHeader(title = "Backup & Export") }
+            item(key = "card_backup", contentType = "settings_list_card") {
+                WawartsCard(padding = PaddingValues(vertical = 6.dp, horizontal = 8.dp)) {
                     SettingsActionRow(
                         icon = Icons.Rounded.Download,
                         title = "Export Full JSON Backup",
-                        subtitle = "Saves accounts, transactions, loans, payday cycles & bills",
+                        subtitle = lastBackupSubtitle,
                         tint = colors.accent,
                         onClick = onExportJsonBackup
                     )
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border.copy(alpha = 0.5f)))
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(1.dp).background(colors.border.copy(alpha = 0.5f)))
                     SettingsActionRow(
                         icon = Icons.Rounded.UploadFile,
                         title = "Restore JSON Backup",
@@ -611,7 +700,7 @@ fun SettingsScreen(
                         tint = colors.info,
                         onClick = onRestoreJsonBackup
                     )
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border.copy(alpha = 0.5f)))
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(1.dp).background(colors.border.copy(alpha = 0.5f)))
                     SettingsActionRow(
                         icon = Icons.Rounded.TableChart,
                         title = "Export Transactions CSV",
@@ -649,7 +738,15 @@ private fun SettingsSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (enabled) 1f else 0.55f),
+            .alpha(if (enabled) 1f else 0.55f)
+            .clip(RoundedCornerShape(WawartsRadius.Control))
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange
+            )
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconBadge(icon = icon, tint = tint, size = 36.dp, iconSize = 18.dp)
@@ -671,14 +768,8 @@ private fun SettingsSwitchRow(
         Switch(
             checked = checked,
             enabled = enabled,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = colors.accentOn,
-                checkedTrackColor = colors.accent,
-                uncheckedThumbColor = colors.textSecondary,
-                uncheckedTrackColor = colors.surfaceElevated,
-                uncheckedBorderColor = colors.borderStrong
-            )
+            onCheckedChange = null,
+            colors = wawartsSwitchColors()
         )
     }
 }
@@ -693,17 +784,28 @@ private fun SettingsValueRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(WawartsRadius.Control))
             .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
+            .padding(horizontal = 8.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(12.dp))
         Text(
             text = value,
-            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-            color = colors.accent
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = NumericFontFeatures),
+            color = colors.accent,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -720,16 +822,26 @@ private fun SettingsActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(WawartsRadius.Control))
             .clickable(onClick = onClick)
-            .padding(vertical = 11.dp),
+            .padding(horizontal = 8.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconBadge(icon = icon, tint = tint, size = 36.dp, iconSize = 18.dp)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textTertiary)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textTertiary
+            )
         }
     }
 }

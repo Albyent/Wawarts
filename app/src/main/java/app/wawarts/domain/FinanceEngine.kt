@@ -159,8 +159,10 @@ object FinanceEngine {
             BillCadence.MONTHLY -> {
                 val ym = YearMonth.from(today)
                 val thisMonthDue = ym.atDay(min(dueDayOfMonth.coerceIn(1, 31), ym.lengthOfMonth()))
-                val paidThisMonth = lastPaidDate != null &&
-                    lastPaidDate.year == today.year && lastPaidDate.monthValue == today.monthValue
+                val paidThisMonth = lastPaidDate != null && (
+                    (lastPaidDate.year == today.year && lastPaidDate.monthValue == today.monthValue) ||
+                        !lastPaidDate.isBefore(thisMonthDue.minusDays(10))
+                    )
                 if (paidThisMonth) {
                     val nextYm = ym.plusMonths(1)
                     nextYm.atDay(min(dueDayOfMonth.coerceIn(1, 31), nextYm.lengthOfMonth())).toEpochDay()
@@ -190,14 +192,30 @@ object FinanceEngine {
         val totalOwedAll = openBorrowed.sumOf { it.remainingMinor }
 
         val grouped = openBorrowed
-            .groupBy { Pair(it.counterpartyKind, it.counterpartyName.trim().ifEmpty { "Unnamed" }) }
+            .groupBy {
+                val normalized = it.counterpartyName.trim().ifEmpty { "Unnamed" }.lowercase(java.util.Locale.US)
+                Pair(it.counterpartyKind, normalized)
+            }
             .map { (key, groupLoans) ->
                 val sortedLoans = groupLoans.sortedWith(
                     compareBy<LoanWithProgress> { it.dueDateEpochDay ?: Long.MAX_VALUE }
                         .thenByDescending { it.remainingMinor }
                 )
+                val displayLabel = groupLoans
+                    .map { it.counterpartyName.trim().ifEmpty { "Unnamed" } }
+                    .groupingBy { it }
+                    .eachCount()
+                    .entries
+                    .sortedWith(
+                        compareByDescending<Map.Entry<String, Int>> { entry ->
+                            entry.key.any { ch -> ch.isUpperCase() }
+                        }
+                            .thenByDescending { it.value }
+                            .thenBy { it.key }
+                    )
+                    .firstOrNull()?.key ?: "Unnamed"
                 CounterpartyPayoffGroup(
-                    counterpartyName = key.second,
+                    counterpartyName = displayLabel,
                     counterpartyKind = key.first,
                     loans = sortedLoans,
                     totalRemainingMinor = sortedLoans.sumOf { it.remainingMinor },
@@ -400,8 +418,17 @@ object FinanceEngine {
             max(0L, freeToSpend)
         }
 
-        val dailySafeSpend = if (freeToSpend > 0L) freeToSpend / max(1, daysRemaining) else 0L
+        val safeBase = if (!settings.paydayChecklistEnabled || settings.monthlyBudgetMinor > 0L) {
+            leftToSpend
+        } else {
+            max(0L, freeToSpend)
+        }
+        val dailySafeSpend = if (safeBase > 0L) safeBase / max(1, daysRemaining) else 0L
         val topCategories = computeCategoryBreakdown(periodTxs, categories).take(5)
+        val sortedPeriodTxs = periodTxs.sortedWith(
+            compareByDescending<TransactionItem> { it.timestampEpochMs }
+                .thenByDescending { it.id }
+        )
 
         val uncheckedCount = if (settings.paydayChecklistEnabled) {
             activeCycle?.checklistItems?.count { !it.isCompleted } ?: 0
@@ -433,7 +460,9 @@ object FinanceEngine {
             uncheckedPaydayItemsCount = uncheckedCount,
             totalPaydayItemsCount = totalChecklistCount,
             topCategories = topCategories,
-            recentTransactions = transactions.take(8)
+            recentTransactions = transactions.take(8),
+            periodTransactions = sortedPeriodTxs,
+            periodLabel = cycleLabel
         )
     }
 
@@ -751,10 +780,20 @@ object FinanceEngine {
         val elapsedDays = max(1L, ChronoUnit.DAYS.between(startDate, effectiveEnd))
         val dailyAvg = totalSpent / elapsedDays
 
-        val remainingDays = max(1L, ChronoUnit.DAYS.between(today, endDateExclusive).coerceAtLeast(1L))
-        val spendableCash = accounts.filter { !it.isArchived && it.includeInSpendable }.sumOf { it.currentBalanceMinor }
-        val reserved = activeCycle?.totalReservedUnpaidMinor ?: 0L
-        val safeDaily = max(0L, spendableCash - reserved) / remainingDays
+        val safeDaily = if (range == StatsRange.LAST_MONTH || range == StatsRange.PREVIOUS_CYCLE) {
+            0L
+        } else {
+            val remainingDays = max(1L, ChronoUnit.DAYS.between(today, endDateExclusive).coerceAtLeast(1L))
+            val spendableCash = accounts.filter { !it.isArchived && it.includeInSpendable }.sumOf { it.currentBalanceMinor }
+            val reserved = if (settings.paydayChecklistEnabled) (activeCycle?.totalReservedUnpaidMinor ?: 0L) else 0L
+            val freeToSpend = max(0L, spendableCash - reserved)
+            val safeBase = if (settings.monthlyBudgetMinor > 0L && (range == StatsRange.THIS_MONTH || range == StatsRange.CURRENT_CYCLE)) {
+                min(max(0L, settings.monthlyBudgetMinor - totalSpent), freeToSpend)
+            } else {
+                freeToSpend
+            }
+            safeBase / remainingDays
+        }
 
         val categoryBreakdown = computeCategoryBreakdown(filtered, categories)
 
@@ -847,6 +886,7 @@ object FinanceEngine {
             when {
                 isLivingExpense(tx) -> spendByAcc[tx.accountId] = (spendByAcc[tx.accountId] ?: 0L) + tx.amountMinor
                 isTransferFeeExpense(tx) -> spendByAcc[tx.accountId] = (spendByAcc[tx.accountId] ?: 0L) + tx.feeMinor
+                tx.type == TransactionType.REFUND -> spendByAcc[tx.accountId] = (spendByAcc[tx.accountId] ?: 0L) - tx.amountMinor
             }
         }
         val accSpends = spendByAcc.entries
@@ -867,6 +907,11 @@ object FinanceEngine {
             )
         }
 
+        val sortedPeriodTxs = filtered.sortedWith(
+            compareByDescending<TransactionItem> { it.timestampEpochMs }
+                .thenByDescending { it.id }
+        )
+
         return StatsSnapshot(
             range = range,
             rangeSubtitle = subtitle,
@@ -883,7 +928,8 @@ object FinanceEngine {
             categoryBreakdown = categoryBreakdown,
             periodBars = periodBars,
             monthlyTrendBars = monthlyTrendBars,
-            accountBreakdown = accountBreakdown
+            accountBreakdown = accountBreakdown,
+            periodTransactions = sortedPeriodTxs
         )
     }
 

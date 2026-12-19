@@ -431,7 +431,8 @@ data class StatsSnapshot(
     val categoryBreakdown: List<CategorySpendSummary>,
     val periodBars: List<BarChartPoint>,
     val monthlyTrendBars: List<BarChartPoint>,
-    val accountBreakdown: List<AccountSpendSummary>
+    val accountBreakdown: List<AccountSpendSummary>,
+    val periodTransactions: List<TransactionItem> = emptyList()
 )
 
 data class OverviewSnapshot(
@@ -457,7 +458,26 @@ data class OverviewSnapshot(
     val uncheckedPaydayItemsCount: Int = 0,
     val totalPaydayItemsCount: Int = 0,
     val topCategories: List<CategorySpendSummary>,
-    val recentTransactions: List<TransactionItem>
+    val recentTransactions: List<TransactionItem>,
+    val periodTransactions: List<TransactionItem> = emptyList(),
+    val periodLabel: String = ""
+)
+
+data class StatusEvent(
+    val id: Long,
+    val message: String,
+    val undoLabel: String? = null,
+    val onUndo: (() -> Unit)? = null
+)
+
+data class BackupPreview(
+    val rawJson: String,
+    val exportedAtEpochMs: Long,
+    val schemaVersion: Int,
+    val accountCount: Int,
+    val transactionCount: Int,
+    val loanCount: Int,
+    val billCount: Int
 )
 
 data class AppSettings(

@@ -16,6 +16,9 @@ interface AccountDao {
     @Query("SELECT * FROM accounts ORDER BY sortOrder ASC, id ASC")
     suspend fun getAll(): List<AccountEntity>
 
+    @Query("SELECT * FROM accounts WHERE id = :id")
+    suspend fun getById(id: Long): AccountEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(account: AccountEntity): Long
 
@@ -39,6 +42,9 @@ interface CategoryDao {
 
     @Query("SELECT * FROM categories ORDER BY sortOrder ASC, id ASC")
     suspend fun getAll(): List<CategoryEntity>
+
+    @Query("SELECT * FROM categories WHERE id = :id")
+    suspend fun getById(id: Long): CategoryEntity?
 
     @Query("SELECT COUNT(*) FROM categories")
     suspend fun count(): Int
@@ -124,6 +130,15 @@ interface LoanPaymentDao {
     @Query("SELECT * FROM loan_payments WHERE loanId = :loanId ORDER BY timestampEpochMs DESC")
     suspend fun getForLoan(loanId: Long): List<LoanPaymentEntity>
 
+    @Query("SELECT * FROM loan_payments WHERE transactionId = :txId LIMIT 1")
+    suspend fun getByTransactionId(txId: Long): LoanPaymentEntity?
+
+    @Query("DELETE FROM loan_payments WHERE transactionId = :txId")
+    suspend fun deleteByTransactionId(txId: Long)
+
+    @Query("UPDATE loan_payments SET amountMinor = :amountMinor WHERE transactionId = :txId")
+    suspend fun updateAmountByTransactionId(txId: Long, amountMinor: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(payment: LoanPaymentEntity): Long
 
@@ -177,6 +192,9 @@ interface PaydayChecklistDao {
 
     @Query("SELECT * FROM payday_checklist_items WHERE id = :id")
     suspend fun getById(id: Long): PaydayChecklistItemEntity?
+
+    @Query("SELECT * FROM payday_checklist_items WHERE linkedTransactionId = :txId LIMIT 1")
+    suspend fun getByLinkedTransactionId(txId: Long): PaydayChecklistItemEntity?
 
     @Query("SELECT * FROM payday_checklist_items WHERE cycleId = :cycleId ORDER BY sortOrder ASC, id ASC")
     suspend fun getForCycle(cycleId: Long): List<PaydayChecklistItemEntity>

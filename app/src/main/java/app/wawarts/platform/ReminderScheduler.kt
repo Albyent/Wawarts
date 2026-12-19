@@ -27,7 +27,12 @@ object ReminderScheduler {
         manager.createNotificationChannel(channel)
     }
 
-    fun syncSchedule(context: Context, enabled: Boolean, hourOfDay: Int = 9) {
+    fun syncSchedule(
+        context: Context,
+        enabled: Boolean,
+        hourOfDay: Int = 9,
+        forceUpdate: Boolean = false
+    ) {
         val workManager = WorkManager.getInstance(context.applicationContext)
         if (!enabled) {
             workManager.cancelUniqueWork(WORK_NAME)
@@ -46,9 +51,14 @@ object ReminderScheduler {
             .setInitialDelay(initialDelayMs, TimeUnit.MILLISECONDS)
             .build()
 
+        val policy = if (forceUpdate) {
+            ExistingPeriodicWorkPolicy.UPDATE
+        } else {
+            ExistingPeriodicWorkPolicy.KEEP
+        }
         workManager.enqueueUniquePeriodicWork(
             WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
+            policy,
             request
         )
     }

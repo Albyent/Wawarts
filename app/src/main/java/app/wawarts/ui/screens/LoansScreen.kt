@@ -12,9 +12,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -33,7 +39,6 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Handshake
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Tune
@@ -42,7 +47,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -59,9 +63,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wawarts.domain.ChecklistItemKind
@@ -87,6 +99,8 @@ import app.wawarts.ui.components.StatusPill
 import app.wawarts.ui.components.StipendAllocationBar
 import app.wawarts.ui.components.TabularMoneyText
 import app.wawarts.ui.components.WawartsCard
+import app.wawarts.ui.theme.NumericFontFeatures
+import app.wawarts.ui.theme.WawartsRadius
 import app.wawarts.ui.theme.WawartsThemeTokens
 import kotlin.math.max
 
@@ -151,14 +165,16 @@ fun LoansScreen(
         state.loans.filter { it.direction == LoanDirection.LENT && (showSettled || !it.isSettled) }
     }
 
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 104.dp + navBarBottom),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
+        item(key = "loans_header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -168,12 +184,16 @@ fun LoansScreen(
                     Text(
                         text = if (paydayMode) "Loans & Payday" else "Loans & Payoff",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = colors.textPrimary
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = if (paydayMode) "Payday checklist, platforms, friends & bills" else "Platforms, friends & monthly payoff set-asides",
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(Modifier.width(8.dp))
@@ -181,21 +201,28 @@ fun LoansScreen(
                     onClick = {
                         onAddLoan(if (tabIndex == 2) LoanDirection.LENT else LoanDirection.BORROWED)
                     },
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(WawartsRadius.Pill),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
                         contentColor = colors.accentOn
                     ),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Loan", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                    Text(
+                        text = "Loan",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
 
-        item {
+        item(key = "loans_tabs", contentType = "tabs") {
             SegmentedPillBar(
                 options = listOf(if (paydayMode) "Payday Plan" else "Payoff Plan", "I Owe", "Owed to Me"),
                 selectedIndex = tabIndex,
@@ -207,7 +234,7 @@ fun LoansScreen(
             // TAB 0: PAYOFF / PAYDAY PLAN
             0 -> {
                 if (paydayMode && activeCycle != null) {
-                    item(key = "active_payday_hero_${activeCycle.id}") {
+                    item(key = "active_payday_hero_${activeCycle.id}", contentType = "payday_hero") {
                         ActivePaydayHeroCard(
                             cycle = activeCycle,
                             symbol = sym,
@@ -221,12 +248,12 @@ fun LoansScreen(
                         val sortedItems = activeCycle.checklistItems.sortedWith(
                             compareBy<PaydayChecklistItem> { it.isCompleted }.thenBy { it.sortOrder }
                         )
-                        item(key = "checklist_header") {
+                        item(key = "checklist_header", contentType = "section_header") {
                             SectionHeader(
                                 title = "Payday Checklist · ${activeCycle.completedCount}/${activeCycle.totalCount} paid"
                             )
                         }
-                        items(sortedItems, key = { "chk_${it.id}" }) { item ->
+                        items(sortedItems, key = { "chk_${it.id}" }, contentType = { "checklist_row" }) { item ->
                             PaydayChecklistRowCard(
                                 item = item,
                                 symbol = sym,
@@ -237,7 +264,7 @@ fun LoansScreen(
                         }
                     }
 
-                    item(key = "upcoming_preview_header") {
+                    item(key = "upcoming_preview_header", contentType = "section_header") {
                         SectionHeader(
                             title = "Upcoming Obligations Preview",
                             actionLabel = "Configure",
@@ -246,7 +273,7 @@ fun LoansScreen(
                     }
                 }
 
-                item(key = "obligations_preview_card") {
+                item(key = "obligations_preview_card", contentType = "obligations_preview") {
                     UpcomingObligationsPreviewCard(
                         plan = plan,
                         symbol = sym,
@@ -259,7 +286,7 @@ fun LoansScreen(
                     )
                 }
 
-                item(key = "recurring_bills_summary") {
+                item(key = "recurring_bills_summary", contentType = "bills_summary") {
                     RecurringBillsSummaryCard(
                         bills = activeBills,
                         totalPlannedBillsMinor = plan.totalPlannedBillsMinor,
@@ -272,24 +299,24 @@ fun LoansScreen(
                 }
 
                 if (plan.allGroups.isEmpty()) {
-                    item(key = "empty_payday_loans") {
+                    item(key = "empty_payday_loans", contentType = "empty_state") {
                         EmptyStateCard(
                             icon = Icons.Rounded.CheckCircle,
-                            title = "No outgoing loans to pay",
+                            title = "No active debts",
                             subtitle = "Add any loans from SPayLater, GLoan, SLoan, Maya Credit, or friends to organize your payday set-asides automatically.",
-                            actionLabel = "Add Borrowed Loan",
+                            actionLabel = "Track a Loan",
                             onAction = { onAddLoan(LoanDirection.BORROWED) }
                         )
                     }
                 } else {
                     if (plan.platformGroups.isNotEmpty()) {
-                        item(key = "platforms_header") {
+                        item(key = "platforms_header", contentType = "section_header") {
                             val platTotal = plan.platformGroups.sumOf { it.plannedPayoffMinor }
                             SectionHeader(
                                 title = "Platforms · ${MoneyFormatter.format(platTotal, sym, hide, false)} planned"
                             )
                         }
-                        items(plan.platformGroups, key = { "P:${it.counterpartyName}" }) { group ->
+                        items(plan.platformGroups, key = { "P:${it.counterpartyName}" }, contentType = { "payoff_group" }) { group ->
                             val key = "P:${group.counterpartyName}"
                             CounterpartyPayoffCard(
                                 group = group,
@@ -305,13 +332,13 @@ fun LoansScreen(
                     }
 
                     if (plan.personGroups.isNotEmpty()) {
-                        item(key = "people_header") {
+                        item(key = "people_header", contentType = "section_header") {
                             val peopleTotal = plan.personGroups.sumOf { it.plannedPayoffMinor }
                             SectionHeader(
                                 title = "People & Friends · ${MoneyFormatter.format(peopleTotal, sym, hide, false)} planned"
                             )
                         }
-                        items(plan.personGroups, key = { "H:${it.counterpartyName}" }) { group ->
+                        items(plan.personGroups, key = { "H:${it.counterpartyName}" }, contentType = { "payoff_group" }) { group ->
                             val key = "H:${group.counterpartyName}"
                             CounterpartyPayoffCard(
                                 group = group,
@@ -330,7 +357,7 @@ fun LoansScreen(
 
             // TAB 1: I OWE (BORROWED)
             1 -> {
-                item(key = "borrowed_summary") {
+                item(key = "borrowed_summary", contentType = "direction_summary") {
                     LoanDirectionSummaryCard(
                         label = "TOTAL BORROWED REMAINING",
                         totalMinor = state.overview.totalOwedMinor,
@@ -346,17 +373,17 @@ fun LoansScreen(
                     )
                 }
                 if (borrowedList.isEmpty()) {
-                    item(key = "empty_borrowed") {
+                    item(key = "empty_borrowed", contentType = "empty_state") {
                         EmptyStateCard(
                             icon = Icons.Rounded.Handshake,
-                            title = "No borrowed loans",
+                            title = "No active debts",
                             subtitle = "Track loans from lending platforms or friends, installments, due dates, and partial repayments.",
-                            actionLabel = "Add Borrowed Loan",
+                            actionLabel = "Track a Loan",
                             onAction = { onAddLoan(LoanDirection.BORROWED) }
                         )
                     }
                 } else if (groupBorrowedByCounterparty) {
-                    items(borrowedGrouped, key = { "BG:${it.counterpartyKind.name}:${it.counterpartyName}" }) { group ->
+                    items(borrowedGrouped, key = { "BG:${it.counterpartyKind.name}:${it.counterpartyName}" }, contentType = { "payoff_group" }) { group ->
                         val key = "BG:${group.counterpartyKind.name}:${group.counterpartyName}"
                         CounterpartyPayoffCard(
                             group = group,
@@ -370,7 +397,7 @@ fun LoansScreen(
                         )
                     }
                 } else {
-                    items(borrowedList, key = { it.id }) { loan ->
+                    items(borrowedList, key = { it.id }, contentType = { "loan_card" }) { loan ->
                         LoanItemCard(
                             loan = loan,
                             symbol = sym,
@@ -384,7 +411,7 @@ fun LoansScreen(
 
             // TAB 2: OWED TO ME (LENT)
             2 -> {
-                item(key = "lent_summary") {
+                item(key = "lent_summary", contentType = "direction_summary") {
                     LoanDirectionSummaryCard(
                         label = "TOTAL OWED TO YOU",
                         totalMinor = state.overview.totalLentMinor,
@@ -397,17 +424,17 @@ fun LoansScreen(
                     )
                 }
                 if (lentList.isEmpty()) {
-                    item(key = "empty_lent") {
+                    item(key = "empty_lent", contentType = "empty_state") {
                         EmptyStateCard(
                             icon = Icons.Rounded.Person,
-                            title = "No outgoing friend loans",
+                            title = "No active lent loans",
                             subtitle = "Keep track of money you lent to friends so nothing slips through the cracks.",
-                            actionLabel = "Record Money Lent",
+                            actionLabel = "Log Lent Money",
                             onAction = { onAddLoan(LoanDirection.LENT) }
                         )
                     }
                 } else {
-                    items(lentList, key = { it.id }) { loan ->
+                    items(lentList, key = { it.id }, contentType = { "loan_card" }) { loan ->
                         LoanItemCard(
                             loan = loan,
                             symbol = sym,
@@ -437,7 +464,7 @@ private fun ActivePaydayHeroCard(
 
     WawartsCard(
         luminousHero = true,
-        cornerRadius = 24.dp,
+        cornerRadius = WawartsRadius.Hero,
         padding = PaddingValues(20.dp)
     ) {
         Row(
@@ -456,7 +483,7 @@ private fun ActivePaydayHeroCard(
                     iconSize = 18.dp
                 )
                 Spacer(Modifier.width(10.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -466,7 +493,8 @@ private fun ActivePaydayHeroCard(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = colors.textPrimary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         StatusPill(text = "Active", tint = colors.positive)
                     }
@@ -477,7 +505,7 @@ private fun ActivePaydayHeroCard(
                     if (meta.isNotEmpty()) {
                         Text(
                             text = meta,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = NumericFontFeatures),
                             color = colors.textTertiary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -488,21 +516,31 @@ private fun ActivePaydayHeroCard(
             Spacer(Modifier.width(8.dp))
             OutlinedButton(
                 onClick = onConfigureStipend,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(WawartsRadius.Chip),
                 border = BorderStroke(1.dp, colors.borderStrong),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(34.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) {
                 Icon(Icons.Rounded.Tune, contentDescription = null, tint = colors.accent, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Configure", style = MaterialTheme.typography.labelSmall, color = colors.textPrimary)
+                Text(
+                    text = "Configure",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
         Spacer(Modifier.height(14.dp))
         Text(
             text = "INCOME RECEIVED",
-            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp
+            ),
             color = colors.textTertiary
         )
         Spacer(Modifier.height(2.dp))
@@ -529,14 +567,14 @@ private fun ActivePaydayHeroCard(
                 },
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum"
+                    fontFeatureSettings = NumericFontFeatures
                 ),
                 color = if (cycle.totalCount > 0 && cycle.completedCount == cycle.totalCount) colors.positive else colors.textPrimary
             )
             if (cycle.totalCount > 0) {
                 Text(
                     text = "${(progress * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = NumericFontFeatures),
                     color = colors.textSecondary
                 )
             }
@@ -546,7 +584,7 @@ private fun ActivePaydayHeroCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(8.dp)
-                .clip(RoundedCornerShape(999.dp))
+                .clip(RoundedCornerShape(WawartsRadius.Pill))
                 .background(colors.surfaceElevated)
         ) {
             if (cycle.completedCount > 0) {
@@ -554,7 +592,7 @@ private fun ActivePaydayHeroCard(
                     modifier = Modifier
                         .fillMaxWidth(progress)
                         .height(8.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(RoundedCornerShape(WawartsRadius.Pill))
                         .background(if (progress >= 1f) colors.positive else colors.accent)
                 )
             }
@@ -566,7 +604,7 @@ private fun ActivePaydayHeroCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(WawartsRadius.Button))
                 .background(colors.surfaceElevated)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -613,7 +651,7 @@ private fun ActivePaydayHeroCard(
                 if (cycle.totalPaidMinor > 0L) {
                     Text(
                         text = "Paid ${MoneyFormatter.format(cycle.totalPaidMinor, symbol, hide, false)}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = NumericFontFeatures),
                         color = colors.textTertiary
                     )
                 }
@@ -624,17 +662,22 @@ private fun ActivePaydayHeroCard(
 
         OutlinedButton(
             onClick = onStartPaydayFlow,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(WawartsRadius.Button),
             border = BorderStroke(1.dp, colors.borderStrong),
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(vertical = 10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 40.dp),
+            contentPadding = PaddingValues(vertical = 10.dp, horizontal = 14.dp)
         ) {
             Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(
                 text = "Start New Payday Cycle",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.textPrimary
+                color = colors.textPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -663,36 +706,60 @@ private fun PaydayChecklistRowCard(
                 onCheckOff()
             }
         } else null,
-        containerColor = if (item.isCompleted) colors.surfaceCard.copy(alpha = 0.72f) else colors.surfaceCard,
-        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+        containerColor = if (item.isCompleted) colors.surfaceMuted else colors.surfaceCard,
+        padding = PaddingValues(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (item.isCompleted) {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "Paid",
-                    tint = colors.positive,
-                    modifier = Modifier.size(26.dp)
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .border(2.dp, kindTint.copy(alpha = 0.85f), CircleShape)
-                        .clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onCheckOff()
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .then(
+                        if (!item.isCompleted) {
+                            Modifier.clickable(
+                                role = Role.Checkbox,
+                                onClickLabel = "Mark ${item.title} paid"
+                            ) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onCheckOff()
+                            }
+                        } else {
+                            Modifier
                         }
-                )
+                    )
+                    .semantics {
+                        role = Role.Checkbox
+                        stateDescription = if (item.isCompleted) "Paid" else "Unpaid"
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                if (item.isCompleted) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = colors.positive,
+                        modifier = Modifier.size(24.dp)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .border(2.dp, kindTint.copy(alpha = 0.85f), CircleShape)
+                    )
+                }
             }
 
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(4.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 6.dp)
+            ) {
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.titleSmall.copy(
@@ -729,7 +796,8 @@ private fun PaydayChecklistRowCard(
                     color = colors.positive,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    showDecimalsIfZero = false
+                    showDecimalsIfZero = false,
+                    modifier = Modifier.padding(end = 8.dp)
                 )
             } else {
                 Row(
@@ -745,13 +813,23 @@ private fun PaydayChecklistRowCard(
                         fontWeight = FontWeight.SemiBold,
                         showDecimalsIfZero = false
                     )
-                    IconButton(
-                        onClick = onRemove,
-                        modifier = Modifier.size(28.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "Remove from checklist",
+                                onClick = onRemove
+                            )
+                            .semantics {
+                                contentDescription = "Remove ${item.title} from checklist"
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Remove from checklist",
+                            contentDescription = null,
                             tint = colors.textTertiary,
                             modifier = Modifier.size(16.dp)
                         )
@@ -776,7 +854,7 @@ private fun UpcomingObligationsPreviewCard(
     val colors = WawartsThemeTokens.colors
     WawartsCard(
         luminousHero = isPrimaryHero,
-        cornerRadius = if (isPrimaryHero) 24.dp else 20.dp,
+        cornerRadius = if (isPrimaryHero) WawartsRadius.Hero else WawartsRadius.Card,
         padding = PaddingValues(if (isPrimaryHero) 22.dp else 18.dp)
     ) {
         Row(
@@ -784,33 +862,51 @@ private fun UpcomingObligationsPreviewCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
                 IconBadge(icon = Icons.Rounded.CalendarMonth, tint = colors.accent, size = 34.dp, iconSize = 18.dp)
                 Spacer(Modifier.width(10.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (isPrimaryHero) "EXPECTED PAYDAY INCOME" else "NEXT PAYDAY ESTIMATE",
-                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
-                        color = colors.textSecondary
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp
+                        ),
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Expected day ${plan.stipendDayOfMonth} of month",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textTertiary
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = NumericFontFeatures),
+                        color = colors.textTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
             if (isPrimaryHero) {
+                Spacer(Modifier.width(8.dp))
                 OutlinedButton(
                     onClick = onConfigureStipend,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(WawartsRadius.Chip),
                     border = BorderStroke(1.dp, colors.borderStrong),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(34.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) {
                     Icon(Icons.Rounded.Tune, contentDescription = null, tint = colors.accent, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("Configure", style = MaterialTheme.typography.labelSmall, color = colors.textPrimary)
+                    Text(
+                        text = "Configure",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -911,17 +1007,22 @@ private fun UpcomingObligationsPreviewCard(
 
         Button(
             onClick = if (paydayModeEnabled) onStartPaydayFlow else onLogRegularIncome,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(WawartsRadius.Button),
             colors = ButtonDefaults.buttonColors(
                 containerColor = if (isPrimaryHero) colors.accent else colors.accentSoft,
                 contentColor = if (isPrimaryHero) colors.accentOn else colors.accent
             ),
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(vertical = 11.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 42.dp),
+            contentPadding = PaddingValues(vertical = 11.dp, horizontal = 14.dp)
         ) {
             Text(
                 text = if (paydayModeEnabled) "Log Payday & Build Checklist" else "Log Income Received",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1029,7 +1130,9 @@ private fun AllocationLegendDot(color: Color, label: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = colors.textSecondary
+            color = colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -1225,28 +1328,30 @@ private fun CounterpartyPayoffCard(
                     }
                 }
                 Spacer(Modifier.height(2.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Total left ${MoneyFormatter.format(group.totalRemainingMinor, symbol, hide, false)}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.textSecondary
-                    )
+                val subtitleText = buildAnnotatedString {
+                    withStyle(SpanStyle(color = colors.textSecondary)) {
+                        append("Total left ${MoneyFormatter.format(group.totalRemainingMinor, symbol, hide, false)}")
+                    }
                     if (dueInfo != null) {
                         val dueColor = when (dueInfo.second) {
                             DueUrgency.OVERDUE -> colors.negative
                             DueUrgency.SOON -> colors.warning
                             DueUrgency.NORMAL -> colors.textTertiary
                         }
-                        Text(
-                            text = "· ${dueInfo.first}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = dueColor
-                        )
+                        withStyle(SpanStyle(color = colors.textTertiary)) {
+                            append(" · ")
+                        }
+                        withStyle(SpanStyle(color = dueColor, fontWeight = FontWeight.Medium)) {
+                            append(dueInfo.first)
+                        }
                     }
                 }
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = NumericFontFeatures),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
@@ -1275,20 +1380,23 @@ private fun CounterpartyPayoffCard(
             ) {
                 OutlinedButton(
                     onClick = onToggleExpand,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(WawartsRadius.Chip),
                     border = BorderStroke(1.dp, colors.borderStrong),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) {
                     Text(
                         text = if (expanded) "Hide items" else "Breakdown",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.textSecondary
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Button(
                     onClick = onPayGroup,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(WawartsRadius.Chip),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accentSoft,
                         contentColor = colors.accent
@@ -1296,14 +1404,17 @@ private fun CounterpartyPayoffCard(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .heightIn(min = 36.dp)
                 ) {
                     Text(
                         text = "Pay ${MoneyFormatter.format(group.plannedPayoffMinor, symbol, hide, false)}",
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
-                        )
+                            fontFeatureSettings = NumericFontFeatures
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1373,7 +1484,7 @@ private fun CounterpartyPayoffCard(
                         }.joinToString(" · ")
                         Text(
                             text = sub,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = NumericFontFeatures),
                             color = colors.textTertiary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1416,9 +1527,16 @@ private fun LoanDirectionSummaryCard(
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.9.sp),
-                color = colors.textSecondary
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.9.sp
+                ),
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+            Spacer(Modifier.width(8.dp))
             StatusPill(
                 text = if (showSettled) "Showing settled" else "Active only",
                 tint = colors.accent
@@ -1440,17 +1558,21 @@ private fun LoanDirectionSummaryCard(
         ) {
             Text(
                 text = "$openCount active loan${if (openCount == 1) "" else "s"}",
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = NumericFontFeatures),
                 color = colors.textTertiary
             )
             Text(
                 text = if (showSettled) "Hide settled" else "Show settled",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.accent,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
+                    .offset(x = 6.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .clickable(onClick = onToggleSettled)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
             )
         }
         if (showGroupToggle) {
@@ -1531,7 +1653,7 @@ private fun LoanItemCard(
                 if (!loan.isSettled && loan.paidMinor > 0L) {
                     Text(
                         text = "of ${MoneyFormatter.format(loan.principalMinor, symbol, hide, false)}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = NumericFontFeatures),
                         color = colors.textTertiary
                     )
                 }
@@ -1589,30 +1711,39 @@ private fun LoanItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (loan.paidMinor > 0L) {
+                val footerText = when {
+                    loan.paidMinor > 0L ->
                         "Paid ${MoneyFormatter.format(loan.paidMinor, symbol, hide, false)} (${(progress * 100).toInt()}%)"
-                    } else if (isBorrowed && loan.includeInNextStipend) {
-                        "Included in payday plan"
-                    } else {
-                        "Tap for details"
-                    },
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = colors.textTertiary
+                    isBorrowed && loan.includeInNextStipend -> "Included in payday plan"
+                    isBorrowed -> "Not in payday plan"
+                    loan.repaymentType == LoanRepaymentType.INSTALLMENT -> "Unpaid · Installments"
+                    else -> "Unpaid · Lump-sum"
+                }
+                Text(
+                    text = footerText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = NumericFontFeatures),
+                    color = colors.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(Modifier.width(8.dp))
                 Button(
                     onClick = onActionClick,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(WawartsRadius.Chip),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accentSoft,
                         contentColor = colors.accent
                     ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.height(32.dp)
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) {
                     Text(
-                        text = if (isBorrowed) "Record Pay" else "Mark Repaid",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                        text = if (isBorrowed) "Pay Now" else "Mark Repaid",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
